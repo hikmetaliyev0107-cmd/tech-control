@@ -69,7 +69,7 @@ splash_html = """<!DOCTYPE html>
     <button onclick="go()">Yenidən Bağlan</button>
   </div>
   <script>
-    const targetUrl = "https://gone-mouth-excluded-minimize.trycloudflare.com";
+    const targetUrl = "https://tech-control.onrender.com";
     function go() {
       window.location.replace(targetUrl);
     }
