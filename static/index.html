@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TechControl">
+  <meta name="theme-color" content="#08080c">
+  <title>Tech Control — Avadanlıq İdarəetmə Sistemi</title>
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="apple-touch-icon" href="/static/icon.png">
+  <link rel="icon" type="image/png" href="/static/icon.png">
+  <link rel="stylesheet" href="/static/style.css?v=4.0">
+</head>
+<body>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="toast">
+    <span id="toast-icon">⚡</span>
+    <span id="toast-text">Bildiriş</span>
+  </div>
+
+  <!-- CONFETTI CANVAS -->
+  <canvas id="confetti-canvas"></canvas>
+
+  <!-- ==================== SPLASH / LOGIN ==================== -->
+  <div id="splash" class="splash-overlay">
+    <div class="splash-box">
+      <div class="splash-icon">📹</div>
+      <h1 class="splash-title">TECH CONTROL</h1>
+      <p class="splash-subtitle">Peşəkar Avadanlıq və Çəkiliş İdarəetmə Sistemi</p>
+      
+      <div style="font-size: 13px; font-weight: 700; color: var(--text-muted); margin-bottom: 12px; text-align: left;">
+        Daxil olmaq üçün adınızı seçin:
+      </div>
+      
+      <div id="splash-users-container" class="splash-users-list">
+        <!-- Pre-rendered fallbacks so it loads in 0 milliseconds -->
+        <div class="user-select-row" onclick="loginUser('u1')">
+          <div class="u-avatar-badge">👑</div>
+          <div>Azər Tahirli</div>
+          <span class="u-role-pill role-admin">ADMIN</span>
+        </div>
+        <div class="user-select-row" onclick="loginUser('u2')">
+          <div class="u-avatar-badge">📹</div>
+          <div>Vüsal Azimov</div>
+          <span class="u-role-pill role-operator">OPERATOR</span>
+        </div>
+        <div class="user-select-row" onclick="loginUser('u3')">
+          <div class="u-avatar-badge">🎥</div>
+          <div>Vasif Baba</div>
+          <span class="u-role-pill role-operator">OPERATOR</span>
+        </div>
+        <div class="user-select-row" onclick="loginUser('u4')">
+          <div class="u-avatar-badge">🎞️</div>
+          <div>İlkin Kazımov</div>
+          <span class="u-role-pill role-operator">OPERATOR</span>
+        </div>
+        <div class="user-select-row" onclick="loginUser('u5')">
+          <div class="u-avatar-badge">📸</div>
+          <div>Məhəmməd Əliyev</div>
+          <span class="u-role-pill role-operator">OPERATOR</span>
+        </div>
+        <div class="user-select-row" onclick="loginUser('u6')">
+          <div class="u-avatar-badge">💡</div>
+          <div>Məhəmməd Yusifli</div>
+          <span class="u-role-pill role-operator">OPERATOR</span>
+        </div>
+        <div class="user-select-row" onclick="loginUser('u7')">
+          <div class="u-avatar-badge">🎙️</div>
+          <div>Hüseyn Dadaşov</div>
+          <span class="u-role-pill role-operator">OPERATOR</span>
+        </div>
+        <div class="user-select-row" onclick="loginUser('u8')">
+          <div class="u-avatar-badge">🎯</div>
+          <div>Hikmət Əliyev</div>
+          <span class="u-role-pill role-operator">OPERATOR</span>
+        </div>
+        <div class="user-select-row" onclick="loginUser('u9')">
+          <div class="u-avatar-badge">📱</div>
+          <div>Şükür Dadaşov</div>
+          <span class="u-role-pill role-operator">OPERATOR</span>
+        </div>
+      </div>
+
+      <div style="margin-top: 18px;">
+        <a href="/download" style="color: var(--orange); font-size: 13px; font-weight: 700; text-decoration: none;">
+          📱 Android APK Yüklə (.apk)
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MAIN APPLICATION ==================== -->
+  <div id="main-app" class="hidden">
+
+    <!-- TOP HEADER -->
+    <header class="app-header">
+      <div class="header-user-btn" onclick="openProfileSheet()">
+        <div class="header-avatar" id="hdr-avatar">👑</div>
+        <div>
+          <div class="header-name" id="hdr-name">Admin / Rəhbər</div>
+          <div class="header-role">
+            <span id="hdr-role-badge">ADMIN</span> · <span id="hdr-holding-count" style="color:var(--text-primary);">0 əldə</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button class="theme-toggle-btn" onclick="toggleTheme()" title="Temanı Dəyiş">🌓</button>
+        <a href="/download" class="theme-toggle-btn" title="APK Yüklə" style="text-decoration: none;">📲</a>
+      </div>
+    </header>
+
+    <!-- MƏNDƏ OLANLAR (PROMINENT TOP SHELF) -->
+    <section id="my-gear-shelf" class="my-gear-container hidden">
+      <div class="section-header">
+        <div class="section-title">
+          <span>📸 MƏNDƏ OLANLAR</span>
+          <span id="my-gear-badge" class="section-counter">0</span>
+        </div>
+        <span style="font-size: 11px; color: var(--text-muted);">↩ = Bazaya qaytar</span>
+      </div>
+      <div class="my-gear-scroll" id="my-gear-list">
+        <!-- Rendered dynamically -->
+      </div>
+    </section>
+
+    <!-- QUICK STATS STRIP -->
+    <div class="stats-strip">
+      <div class="stat-pill green" onclick="switchNavTab('catalog')">
+        <div class="stat-pill-val" id="stat-avail">0</div>
+        <div class="stat-pill-lbl">Anbarda Hazır</div>
+      </div>
+      <div class="stat-pill orange" onclick="switchNavTab('people')">
+        <div class="stat-pill-val" id="stat-inuse">0</div>
+        <div class="stat-pill-lbl">Çəkilişdə / Əldə</div>
+      </div>
+      <div class="stat-pill red" onclick="switchNavTab('damages')">
+        <div class="stat-pill-val" id="stat-dmg">0</div>
+        <div class="stat-pill-lbl">Zədə / Nasaz</div>
+      </div>
+    </div>
+
+    <!-- MAIN TABS CONTAINER -->
+    <main class="tab-content">
+
+      <!-- ==================== TAB 1: ANBAR / KATALOG (1-TOXUNUŞLA GÖTÜR) ==================== -->
+      <section id="tab-catalog" class="tab-pane active">
+        <div class="search-wrapper">
+          <span class="search-icon-pos">🔍</span>
+          <input type="text" id="catalog-search-input" class="search-input" placeholder="Avadanlıq axtar (FX3, Godox, 70-200, ştativ)..." oninput="renderCatalog()">
+        </div>
+
+        <div class="chip-scroll" id="catalog-chips-container">
+          <!-- Dynamic category chips -->
+        </div>
+
+        <div class="gear-grid" id="catalog-gear-container">
+          <!-- Dynamic gear cards -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: KİMDƏ NƏ VAR? (PEER-TO-PEER) ==================== -->
+      <section id="tab-people" class="tab-pane">
+        <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px; font-weight: 600;">
+          👥 Əməkdaşların üzərində olan texnikalar (Əldən-ələ təhvil üçün avadanlığa toxunun):
+        </div>
+        <div id="people-container">
+          <!-- Dynamic employees with gear -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: DƏSTLƏR / KITS ==================== -->
+      <section id="tab-kits" class="tab-pane">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <div style="font-size: 14px; font-weight: 800;">🎒 Hazır Çəkiliş Paketləri</div>
+          <button id="btn-admin-add-kit" class="sheet-btn orange" style="width: auto; padding: 6px 12px; font-size: 12px; margin: 0;" onclick="openCreateKitModal()">
+            + Yeni Dəst Yarat
+          </button>
+        </div>
+        <div id="kits-container">
+          <!-- Dynamic kits -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: STUDİYALAR (MƏKANLAR) ==================== -->
+      <section id="tab-studios" class="tab-pane">
+        <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">
+          🏢 Məkanlarda hazırda yerləşən və stasionar quraşdırılmış texnikalar:
+        </div>
+        <div id="studios-container">
+          <!-- Dynamic studios -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: ZƏDƏLƏR VƏ TƏMİR ==================== -->
+      <section id="tab-damages" class="tab-pane">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <div style="font-size: 14px; font-weight: 800;">⚠️ Zədələr və Texniki Qüsurlar</div>
+          <button class="sheet-btn red" style="width: auto; padding: 6px 12px; font-size: 12px; margin: 0;" onclick="openReportDamageSheet()">
+            + Qüsur Bildir
+          </button>
+        </div>
+        <div id="damages-container">
+          <!-- Dynamic damages -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 6: TARİXÇƏ (AUDIT LOG) ==================== -->
+      <section id="tab-history" class="tab-pane">
+        <div style="font-size: 14px; font-weight: 800; margin-bottom: 10px;">📋 Rəsmi Təhvil-Təslim Jurnalı</div>
+        <div id="history-container">
+          <!-- Dynamic history -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 7: İDARƏETMƏ (ADMIN PANEL) ==================== -->
+      <section id="tab-admin" class="tab-pane">
+        <div style="font-size: 16px; font-weight: 900; margin-bottom: 14px; color: var(--orange);">
+          ⚙️ Admin İdarəetmə Paneli
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <button class="sheet-btn orange" onclick="openAddGearModal()">
+            ➕ Yeni Avadanlıq Əlavə Et
+          </button>
+          <button class="sheet-btn outline" onclick="openCreateKitModal()">
+            🎒 Yeni Çəkiliş Dəsti Yarat
+          </button>
+          <button class="sheet-btn outline" onclick="openEditUsersModal()">
+            👥 İşçilərin Adlarını və Rollarını Dəyiş
+          </button>
+          <button class="sheet-btn outline" onclick="exportDatabaseBackup()">
+            💾 Bütün Bazanın Nüsxəsini Yüklə (Backup .db)
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ==================== BOTTOM NAVIGATION BAR ==================== -->
+    <nav class="bottom-nav">
+      <div class="nav-tab-btn active" data-tab="catalog" onclick="switchNavTab('catalog')">
+        <div class="nav-tab-icon">📦</div>
+        <div class="nav-tab-label">Anbar</div>
+      </div>
+      <div class="nav-tab-btn" data-tab="people" onclick="switchNavTab('people')">
+        <div class="nav-tab-icon">👥</div>
+        <div class="nav-tab-label">Kimdə Nə</div>
+      </div>
+      <div class="nav-tab-btn" data-tab="kits" onclick="switchNavTab('kits')">
+        <div class="nav-tab-icon">🎒</div>
+        <div class="nav-tab-label">Dəstlər</div>
+      </div>
+      <div class="nav-tab-btn" data-tab="studios" onclick="switchNavTab('studios')">
+        <div class="nav-tab-icon">🏢</div>
+        <div class="nav-tab-label">Studiya</div>
+      </div>
+      <div class="nav-tab-btn" data-tab="damages" onclick="switchNavTab('damages')">
+        <div class="nav-tab-icon">⚠️</div>
+        <div class="nav-tab-label">Zədə</div>
+      </div>
+      <div class="nav-tab-btn" id="nav-btn-admin" data-tab="admin" onclick="switchNavTab('admin')">
+        <div class="nav-tab-icon">⚙️</div>
+        <div class="nav-tab-label">İdarə</div>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ==================== MODALS / BOTTOM SHEETS ==================== -->
+
+  <!-- SHEET: RETURN CONFIRMATION -->
+  <div id="sheet-return" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="font-size: 17px; font-weight: 900; margin-bottom: 6px;">📦 Avadanlığı Qaytar</div>
+      <p id="return-modal-text" style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">
+        Bu avadanlığı bazaya təhvil vermək istədiyinizdən əminsiniz?
+      </p>
+
+      <div style="margin-bottom: 14px;">
+        <label style="display: block; font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px;">
+          Təhvil verilən məkan:
+        </label>
+        <select id="return-studio-picker" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:white; font-size:14px; outline:none;"></select>
+      </div>
+
+      <button id="btn-confirm-return" class="sheet-btn green">✅ Bəli, Qaytar</button>
+      <button class="sheet-btn outline" onclick="closeAllSheets()">Ləğv et</button>
+    </div>
+  </div>
+
+  <!-- SHEET: PEER-TO-PEER TRANSFER (MƏNƏ KEÇDİ) -->
+  <div id="sheet-transfer" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="font-size: 17px; font-weight: 900; margin-bottom: 4px;">🤝 Əldən-ələ Təhvil Al</div>
+      <div id="transfer-modal-gear-title" style="font-size: 14px; font-weight: 700; color: var(--orange); margin-bottom: 12px;"></div>
+
+      <div style="background: var(--bg-card); border-radius: 12px; padding: 12px; margin-bottom: 14px; font-size: 13px; line-height: 1.5;">
+        <div>👤 <strong>Əvvəlki Sahibi:</strong> <span id="transfer-modal-prev-owner" style="color:var(--orange); font-weight:800;">-</span></div>
+        <div>🛡️ <strong>Texniki Vəziyyət:</strong> <span id="transfer-modal-cond">Sağlam</span></div>
+      </div>
+
+      <button class="sheet-btn orange" onclick="executeCleanTransfer()">
+        🤝 SALAMAT TƏHVİL ALDIM
+      </button>
+
+      <button class="sheet-btn outline" style="color: var(--red); border-color: rgba(255, 77, 79, 0.4);" onclick="toggleTransferDefectBox()">
+        ⚠️ Zədə / Qüsur Var (Şəkillə Sübut Et)
+      </button>
+
+      <!-- Defect section inside transfer -->
+      <div id="transfer-defect-box" class="hidden" style="margin-top: 12px; border-top: 1px solid var(--border-color); padding-top: 12px;">
+        <input type="file" id="transfer-defect-file" accept="image/*" capture="environment" style="display:none;" onchange="previewTransferDefectPhoto(event)">
+        <div onclick="document.getElementById('transfer-defect-file').click()" style="width:100%; height:110px; background:var(--bg-card); border:2px dashed var(--border-color); border-radius:12px; display:flex; align-items:center; justify-content:center; cursor:pointer; overflow:hidden; position:relative; margin-bottom:8px;">
+          <span id="transfer-defect-ph" style="font-size:13px; color:var(--text-muted);">📸 Zədə Şəklini Çək</span>
+          <img id="transfer-defect-img" src="" style="width:100%; height:100%; object-fit:cover; display:none;">
+        </div>
+        <input type="text" id="transfer-defect-desc" class="search-input" style="padding:10px 14px; margin-bottom:8px;" placeholder="Zədə haqqında qeyd (ekranda cızıq var və s.)...">
+        <button class="sheet-btn red" onclick="executeDefectTransfer()">⚠️ Zədəli Təhvil Aldım (Məsuliyyət Əvvəlki Sahibdə Qalsın)</button>
+      </div>
+
+      <button class="sheet-btn outline" style="margin-top: 6px;" onclick="closeAllSheets()">Bağla</button>
+    </div>
+  </div>
+
+  <!-- SHEET: REPORT DAMAGE -->
+  <div id="sheet-damage-report" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="font-size: 17px; font-weight: 900; margin-bottom: 12px;">🚨 Zədə / Qüsur Bildir</div>
+
+      <div style="margin-bottom: 10px;">
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Avadanlıq</label>
+        <select id="dmg-report-gear-select" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:white; font-size:14px; outline:none;"></select>
+      </div>
+
+      <div style="margin-bottom: 10px;">
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Zədənin Dərəcəsi</label>
+        <select id="dmg-report-severity" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:white; font-size:14px; outline:none;">
+          <option value="Yüngül Cızıq">Yüngül Cızıq / Kosmetik</option>
+          <option value="Orta Nasazlıq">Orta Nasazlıq (İşləyir)</option>
+          <option value="Ciddi Sınıq">Ciddi Sınıq / İşləmir</option>
+        </select>
+      </div>
+
+      <div style="margin-bottom: 10px;">
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Zədənin Şəkli (Kamera)</label>
+        <input type="file" id="dmg-report-file" accept="image/*" capture="environment" style="display:none;" onchange="previewDamagePhoto(event)">
+        <div onclick="document.getElementById('dmg-report-file').click()" style="width:100%; height:110px; background:var(--bg-card); border:2px dashed var(--border-color); border-radius:12px; display:flex; align-items:center; justify-content:center; cursor:pointer; overflow:hidden; position:relative;">
+          <span id="dmg-report-ph" style="font-size:13px; color:var(--text-muted);">📸 Şəkil Çək</span>
+          <img id="dmg-report-img" src="" style="width:100%; height:100%; object-fit:cover; display:none;">
+        </div>
+      </div>
+
+      <div style="margin-bottom: 14px;">
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">İzahat / Qeyd</label>
+        <textarea id="dmg-report-desc" class="search-input" style="height:70px; padding:10px;" placeholder="Zədə necə aşkarlandı?"></textarea>
+      </div>
+
+      <button class="sheet-btn red" onclick="submitDamageReport()">⚠️ Qüsur Aktını Qeyd Et</button>
+      <button class="sheet-btn outline" onclick="closeAllSheets()">Ləğv et</button>
+    </div>
+  </div>
+
+  <!-- SHEET: ADMIN CREATE KIT -->
+  <div id="sheet-create-kit" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="font-size: 17px; font-weight: 900; margin-bottom: 12px;">🎒 Yeni Çəkiliş Dəsti Yarat</div>
+
+      <div style="margin-bottom: 10px;">
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Dəstin Adı</label>
+        <input type="text" id="new-kit-name" class="search-input" placeholder="Məsələn: Standart Çəkiliş Paketi">
+      </div>
+
+      <div style="margin-bottom: 10px;">
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Təsviri</label>
+        <input type="text" id="new-kit-desc" class="search-input" placeholder="Sony FX3 + 24-70mm + Batareyalar...">
+      </div>
+
+      <div style="margin-bottom: 12px;">
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:6px;">Dəstə Daxil Olan Avadanlıqlar</label>
+        <div id="kit-builder-items-list" style="display:flex; flex-direction:column; gap:6px; max-height:160px; overflow-y:auto; margin-bottom:8px;"></div>
+        <button class="sheet-btn outline" style="padding:8px; font-size:12px;" onclick="addKitBuilderRow()">+ Avadanlıq Əlavə Et</button>
+      </div>
+
+      <button class="sheet-btn orange" onclick="saveNewKit()">💾 Dəsti Yarat</button>
+      <button class="sheet-btn outline" onclick="closeAllSheets()">Ləğv et</button>
+    </div>
+  </div>
+
+  <!-- SHEET: ADMIN ADD GEAR -->
+  <div id="sheet-add-gear" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="font-size: 17px; font-weight: 900; margin-bottom: 12px;">➕ Yeni Avadanlıq Əlavə Et</div>
+
+      <div style="margin-bottom: 10px;">
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Kateqoriya</label>
+        <select id="add-gear-cat" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:white; font-size:14px; outline:none;">
+          <option value="Kameralar">Kameralar</option>
+          <option value="Obyektivlər">Obyektivlər</option>
+          <option value="İşıqlar">İşıqlar</option>
+          <option value="Ştativ və dayaqlar">Ştativ və dayaqlar</option>
+          <option value="Batareya və adapterlər">Batareya və adapterlər</option>
+          <option value="Stabilizatorlar">Stabilizatorlar</option>
+          <option value="Simsiz ötürücülər">Simsiz ötürücülər</option>
+          <option value="Softbox və modifikatorlar">Softbox və modifikatorlar</option>
+          <option value="İşıq aksesuarları">İşıq aksesuarları</option>
+        </select>
+      </div>
+
+      <div style="margin-bottom: 10px;">
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Model / Avadanlığın Adı</label>
+        <input type="text" id="add-gear-name" class="search-input" placeholder="Məsələn: Sony FX3">
+      </div>
+
+      <div style="display:flex; gap:10px; margin-bottom: 10px;">
+        <div style="flex:1;">
+          <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Kod Prefiksi</label>
+          <input type="text" id="add-gear-prefix" class="search-input" placeholder="CAM-FX3">
+        </div>
+        <div style="width:90px;">
+          <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Sayı</label>
+          <input type="number" id="add-gear-count" class="search-input" value="1" min="1">
+        </div>
+      </div>
+
+      <button class="sheet-btn orange" onclick="saveNewGear()">💾 Avadanlıqları Bazaya Əlavə Et</button>
+      <button class="sheet-btn outline" onclick="closeAllSheets()">Ləğv et</button>
+    </div>
+  </div>
+
+  <!-- SHEET: PROFILE & USER EDIT -->
+  <div id="sheet-profile" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="text-align: center; margin-bottom: 14px;">
+        <div id="prof-ava-lg" style="width:60px; height:60px; border-radius:50%; background:linear-gradient(135deg,var(--orange),#ff8533); display:flex; align-items:center; justify-content:center; font-size:28px; margin:0 auto 8px;">👑</div>
+        <div id="prof-name-lg" style="font-size:18px; font-weight:900;">Admin</div>
+        <div id="prof-role-lg" style="font-size:12px; color:var(--orange); font-weight:800;">ADMIN</div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button class="sheet-btn outline" onclick="switchUserAccount()">👤 Hesabdan Çıx / İstifadəçi Dəyiş</button>
+        <button class="sheet-btn outline" onclick="openEditUsersModal()">✏️ İşçilərin Adlarını Redaktə Et</button>
+        <button class="sheet-btn outline" onclick="closeAllSheets()">Bağla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHEET: EDIT USERS -->
+  <div id="sheet-edit-users" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="font-size: 17px; font-weight: 900; margin-bottom: 12px;">👥 Əməkdaşların Adları və Rolları</div>
+      <div id="edit-users-list-container" style="display:flex; flex-direction:column; gap:8px; max-height:55vh; overflow-y:auto; margin-bottom:12px;"></div>
+      <button class="sheet-btn orange" onclick="saveUpdatedUsers()">Yadda Saxla</button>
+      <button class="sheet-btn outline" onclick="closeAllSheets()">Ləğv et</button>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=4.0"></script>
+</body>
+</html>

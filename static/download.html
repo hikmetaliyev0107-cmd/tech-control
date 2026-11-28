@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#08080c">
+  <title>Tech Control — Mobil Tətbiqi Yüklə (APK / iOS)</title>
+  <link rel="icon" type="image/png" href="/static/icon.png">
+  <style>
+    :root {
+      --bg: #08080c;
+      --card: #14141e;
+      --border: #242436;
+      --orange: #ff6b00;
+      --orange-glow: rgba(255, 107, 0, 0.35);
+      --green: #00e676;
+      --text: #f0f0ff;
+      --muted: #8a8aa6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 24px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    .container { width: 100%; max-width: 420px; text-align: center; }
+    .logo-box { width: 84px; height: 84px; border-radius: 24px; background: linear-gradient(135deg, #ff6b00, #ff8800); display: flex; align-items: center; justify-content: center; font-size: 42px; margin: 0 auto 16px; box-shadow: 0 10px 30px var(--orange-glow); }
+    h1 { font-size: 28px; font-weight: 900; letter-spacing: -0.5px; margin-bottom: 6px; }
+    .subtitle { font-size: 14px; color: var(--muted); margin-bottom: 28px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px; margin-bottom: 16px; text-align: left; }
+    .card-title { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .card-desc { font-size: 13px; color: var(--muted); line-height: 1.5; margin-bottom: 16px; }
+    .btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 14px; border-radius: 14px; font-size: 15px; font-weight: 800; text-decoration: none; border: none; cursor: pointer; transition: 0.2s; }
+    .btn:active { transform: scale(0.98); }
+    .btn-orange { background: linear-gradient(135deg, #ff6b00, #ff8533); color: white; box-shadow: 0 4px 20px var(--orange-glow); }
+    .btn-outline { background: transparent; border: 1.5px solid var(--border); color: var(--text); }
+    .step-list { list-style: none; font-size: 13px; color: var(--muted); line-height: 1.8; }
+    .step-list li { display: flex; gap: 8px; align-items: flex-start; }
+    .step-num { width: 20px; height: 20px; border-radius: 50%; background: var(--border); color: var(--text); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; flex-shrink: 0; margin-top: 2px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; background: rgba(0, 230, 118, 0.15); color: var(--green); margin-bottom: 12px; }
+    .back-link { display: inline-block; margin-top: 16px; color: var(--orange); font-size: 14px; font-weight: 700; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="logo-box">📹</div>
+    <h1>TECH CONTROL</h1>
+    <p class="subtitle">Peşəkar Avadanlıq və Çəkiliş İdarəetmə Sistemi</p>
+
+    <!-- ANDROID CARD -->
+    <div class="card">
+      <div class="card-title">🤖 Android üçün APK Quraşdır</div>
+      <span class="badge">Versiya 2.0 · Rəsmi Paket</span>
+      <p class="card-desc">Tətbiqi birbaşa telefonunuza quraşdırın. Heç bir brauzer zolağı görünmür, tam ekran native app kimi işləyir.</p>
+      <a href="/api/apk/techcontrol.apk" class="btn btn-orange">⬇️ Android APK Yüklə (.apk)</a>
+    </div>
+
+    <!-- IOS CARD -->
+    <div class="card">
+      <div class="card-title">🍏 iPhone (iOS) Quraşdırma</div>
+      <p class="card-desc">App Store gözləmədən, tək toxunuşla iPhone-da rəsmi proqram halına gətirin:</p>
+      <ul class="step-list">
+        <li><span class="step-num">1</span> <span>Safari brauzerində əsas linki açın.</span></li>
+        <li><span class="step-num">2</span> <span>Aşağıdakı <strong>Paylaş (Share)</strong> düyməsinə toxunun.</span></li>
+        <li><span class="step-num">3</span> <span><strong>«Ana Ekrana Əlavə Et» (Add to Home Screen)</strong> seçin.</span></li>
+      </ul>
+      <a href="/" class="btn btn-outline" style="margin-top: 14px;">🌐 Əsas Proqramı Aç</a>
+    </div>
+
+    <a href="/" class="back-link">← Birbaşa Tətbiqə Keç</a>
+  </div>
+</body>
+</html>

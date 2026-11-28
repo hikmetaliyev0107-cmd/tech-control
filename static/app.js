@@ -1,0 +1,1138 @@
+/**
+ * TECH CONTROL — Comprehensive Mobile Management System
+ * Pure button-based, zero QR, atomic transactions, kits, peer-to-peer handover, roles.
+ */
+
+let STATE = {
+  studios: [],
+  users: [],
+  items: [],
+  kits: [],
+  damages: [],
+  history: [],
+  stats: {}
+};
+
+let CURRENT_USER = null;
+let activeCatalogCat = 'all';
+let pendingReturnItem = null;
+let pendingTransferItem = null;
+let transferDefectBlob = null;
+let damageReportBlob = null;
+
+const CATEGORY_ICONS = {
+  'Kameralar': '📹',
+  'Obyektivlər': '🔍',
+  'İşıqlar': '💡',
+  'Ştativ və dayaqlar': '🔭',
+  'Batareya və adapterlər': '🔋',
+  'Stabilizatorlar': '🎯',
+  'Simsiz ötürücülər': '📡',
+  'Softbox və modifikatorlar': '☂️',
+  'İşıq aksesuarları': '🎛️'
+};
+
+const CHEER_MESSAGES = [
+  '🎉 Uğurlu əməliyyat!',
+  '⚡ Sürətli təhvil!',
+  '🔥 Əla!',
+  '💪 Qeydiyyata alındı!',
+  '✨ Tamamlandı!',
+  '🎯 Məsuliyyət təsdiqləndi!'
+];
+
+// ==================== INITIALIZATION ====================
+
+document.addEventListener('DOMContentLoaded', async () => {
+  // Load saved theme
+  const savedTheme = localStorage.getItem('tc_theme') || 'dark';
+  document.body.setAttribute('data-theme', savedTheme);
+
+  // Check saved user
+  const savedUser = localStorage.getItem('tc_user');
+  if (savedUser) {
+    try {
+      CURRENT_USER = JSON.parse(savedUser);
+      enterMainApp();
+    } catch(e) {}
+  }
+
+  // Load backend state
+  await fetchAppState();
+
+  if (!CURRENT_USER) {
+    showSplash();
+  } else {
+    // Re-verify user from server
+    const found = STATE.users.find(u => u.id === CURRENT_USER.id);
+    if (found) CURRENT_USER = found;
+    renderAllViews();
+  }
+
+  // Auto-sync every 7 seconds
+  setInterval(async () => {
+    await fetchAppState();
+    renderAllViews();
+  }, 7000);
+});
+
+async function fetchAppState() {
+  try {
+    const res = await fetch('/api/state?t=' + Date.now());
+    if (res.ok) {
+      STATE = await res.json();
+    }
+  } catch(err) {
+    console.warn("Server offline/slow:", err);
+  }
+}
+
+// ==================== USER LOGIN & SPLASH ====================
+
+function showSplash() {
+  const splash = document.getElementById('splash');
+  splash.style.display = 'flex';
+  splash.classList.remove('out');
+
+  const container = document.getElementById('splash-users-container');
+  if (STATE.users && STATE.users.length) {
+    container.innerHTML = STATE.users.map(u => `
+      <div class="user-select-row" onclick="loginUser('${u.id}')">
+        <div class="u-avatar-badge">${u.avatar || '🎬'}</div>
+        <div>${u.name}</div>
+        <span class="u-role-pill role-${(u.role || 'operator').toLowerCase()}">${u.role || 'OPERATOR'}</span>
+      </div>
+    `).join('');
+  }
+}
+
+function loginUser(userId) {
+  const user = (STATE.users && STATE.users.find(u => u.id === userId)) || { id: userId, name: 'İstifadəçi ' + userId, role: 'OPERATOR' };
+  CURRENT_USER = user;
+  localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+
+  vibrate([40]);
+  const splash = document.getElementById('splash');
+  splash.classList.add('out');
+  setTimeout(() => {
+    splash.style.display = 'none';
+    enterMainApp();
+  }, 320);
+}
+
+function enterMainApp() {
+  document.getElementById('main-app').classList.remove('hidden');
+  updateUserHeader();
+  renderAllViews();
+}
+
+function updateUserHeader() {
+  if (!CURRENT_USER) return;
+  document.getElementById('hdr-avatar').textContent = CURRENT_USER.avatar || '👤';
+  document.getElementById('hdr-name').textContent = CURRENT_USER.name;
+  document.getElementById('hdr-role-badge').textContent = CURRENT_USER.role || 'OPERATOR';
+
+  // Toggle admin visibility in bottom navigation
+  const adminNav = document.getElementById('nav-btn-admin');
+  if (adminNav) {
+    adminNav.style.display = CURRENT_USER.role === 'ADMIN' ? 'flex' : 'none';
+  }
+  const addKitBtn = document.getElementById('btn-admin-add-kit');
+  if (addKitBtn) {
+    addKitBtn.style.display = CURRENT_USER.role === 'ADMIN' ? 'block' : 'none';
+  }
+}
+
+// ==================== RENDER ALL CORE VIEWS ====================
+
+function renderAllViews() {
+  updateUserHeader();
+  renderStatsStrip();
+  renderMyGearShelf();
+  renderCatalog();
+  renderPeopleView();
+  renderKitsView();
+  renderStudiosView();
+  renderDamagesView();
+  renderHistoryView();
+  populateDropdowns();
+}
+
+function renderStatsStrip() {
+  if (!STATE.stats) return;
+  document.getElementById('stat-avail').textContent = STATE.stats.available || 0;
+  document.getElementById('stat-inuse').textContent = STATE.stats.in_use || 0;
+  document.getElementById('stat-dmg').textContent = STATE.stats.damaged || 0;
+}
+
+// ==================== 1. MƏNDƏ OLANLAR (TOP SHELF) ====================
+
+function renderMyGearShelf() {
+  const shelf = document.getElementById('my-gear-shelf');
+  const list = document.getElementById('my-gear-list');
+  const countBadge = document.getElementById('my-gear-badge');
+  const hdrCount = document.getElementById('hdr-holding-count');
+
+  if (!CURRENT_USER) return;
+
+  const myItems = (STATE.items || []).filter(i => i.current_holder_id === CURRENT_USER.id);
+  hdrCount.textContent = `${myItems.length} əldə`;
+  countBadge.textContent = myItems.length;
+
+  if (myItems.length === 0) {
+    shelf.classList.add('hidden');
+    return;
+  }
+
+  shelf.classList.remove('hidden');
+  list.innerHTML = myItems.map(item => {
+    const icon = CATEGORY_ICONS[item.category] || '📦';
+    const dateFormatted = item.last_action_date 
+      ? new Date(item.last_action_date).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' }) 
+      : 'Yeni';
+
+    return `
+      <div class="my-gear-card">
+        <div class="mg-top">
+          <div class="mg-icon">${icon}</div>
+          <button class="mg-return-btn" onclick="openReturnConfirmSheet('${item.code}')">
+            ↩ Qaytar
+          </button>
+        </div>
+        <div class="mg-name" title="${item.name}">${item.name} #${String(item.unit_number).padStart(2, '0')}</div>
+        <div>
+          <span class="mg-code">${item.code}</span>
+        </div>
+        <div class="mg-date">Saat: ${dateFormatted}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function openReturnConfirmSheet(itemCode) {
+  const item = (STATE.items || []).find(i => i.code === itemCode);
+  if (!item) return;
+
+  pendingReturnItem = item;
+  document.getElementById('return-modal-text').innerHTML = `
+    <strong>${item.name} #${item.unit_number}</strong> (${item.code}) avadanlığını təhvil vermək istəyirsiniz?
+  `;
+
+  // Populate studio selector
+  const picker = document.getElementById('return-studio-picker');
+  picker.innerHTML = (STATE.studios || []).map(s => `
+    <option value="${s.id}" ${s.id === item.home_location ? 'selected' : ''}>
+      ${s.name} ${s.id === item.home_location ? '(Əsas Məkanı)' : ''}
+    </option>
+  `).join('');
+
+  document.getElementById('btn-confirm-return').onclick = executeReturnAction;
+  openSheet('sheet-return');
+}
+
+async function executeReturnAction() {
+  if (!pendingReturnItem || !CURRENT_USER) return;
+  const studioId = document.getElementById('return-studio-picker').value || 'baza';
+
+  vibrate([50]);
+  closeAllSheets();
+
+  try {
+    const res = await fetch('/api/action/return', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        item_code: pendingReturnItem.code,
+        user_id: CURRENT_USER.id,
+        studio_id: studioId
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta baş verdi');
+
+    triggerConfetti();
+    showToast(data.message, 'success');
+    await fetchAppState();
+    renderAllViews();
+  } catch(err) {
+    showToast(err.message, 'error');
+  }
+}
+
+// ==================== 2. ANBAR / KATALOG (1-TOXUNUŞLA GÖTÜR) ====================
+
+function renderCatalog() {
+  const container = document.getElementById('catalog-gear-container');
+  const chipsContainer = document.getElementById('catalog-chips-container');
+  const search = (document.getElementById('catalog-search-input')?.value || '').toLowerCase().trim();
+
+  // Category chips
+  const categories = Object.keys(CATEGORY_ICONS);
+  chipsContainer.innerHTML = `
+    <div class="filter-chip ${activeCatalogCat === 'all' ? 'active' : ''}" onclick="setCatalogCategory('all')">
+      Hamısı (${STATE.items.length})
+    </div>
+  ` + categories.map(cat => {
+    const count = (STATE.items || []).filter(i => i.category === cat).length;
+    return `
+      <div class="filter-chip ${activeCatalogCat === cat ? 'active' : ''}" onclick="setCatalogCategory('${cat}')">
+        ${CATEGORY_ICONS[cat]} ${cat} (${count})
+      </div>
+    `;
+  }).join('');
+
+  // Filter items
+  let filtered = (STATE.items || []).filter(item => {
+    if (activeCatalogCat !== 'all' && item.category !== activeCatalogCat) return false;
+    if (search) {
+      const matchName = item.name.toLowerCase().includes(search);
+      const matchCode = item.code.toLowerCase().includes(search);
+      const matchCat = item.category.toLowerCase().includes(search);
+      if (!matchName && !matchCode && !matchCat) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-muted); font-size:13px;">Uyğun avadanlıq tapılmadı</div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(item => {
+    const icon = CATEGORY_ICONS[item.category] || '📦';
+    const isAvail = item.status === 'available';
+    const isMine = item.current_holder_id === CURRENT_USER?.id;
+    const holder = item.current_holder_id ? STATE.users.find(u => u.id === item.current_holder_id) : null;
+    const holderName = holder ? holder.name : 'Naməlum';
+
+    let tagHtml = isMine
+      ? `<span class="tag-badge tag-avail">📸 Məndədir</span>`
+      : isAvail
+      ? `<span class="tag-badge tag-avail">✅ Anbarda</span>`
+      : `<span class="tag-badge tag-inuse">🔴 ${holderName}</span>`;
+
+    if (item.is_stationary) {
+      tagHtml += ` <span class="tag-badge tag-stat">📌 Daimi</span>`;
+    }
+    if (item.condition === 'broken') {
+      tagHtml += ` <span class="tag-badge tag-dmg">💔 Sınıq</span>`;
+    } else if (item.condition === 'minor_defect') {
+      tagHtml += ` <span class="tag-badge tag-dmg">⚠️ Qüsur</span>`;
+    }
+
+    let actionBtn = '';
+    if (isMine) {
+      actionBtn = `<button class="mg-return-btn" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">↩ Qaytar</button>`;
+    } else if (isAvail) {
+      actionBtn = `<button class="btn-grab-touch" onclick="event.stopPropagation(); executeOneTouchGrab('${item.code}')">✋ GÖTÜR</button>`;
+    } else {
+      actionBtn = `<button class="btn-transfer-touch" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">🤝 Təhvil Al</button>`;
+    }
+
+    return `
+      <div class="gear-row ${isMine ? 'is-mine' : ''}" onclick="openGearDetails('${item.code}')">
+        <div class="gr-icon">${icon}</div>
+        <div class="gr-info">
+          <div class="gr-title">${item.name} #${String(item.unit_number).padStart(2, '0')}</div>
+          <div class="gr-meta">
+            <span style="font-family:monospace; font-weight:800; color:var(--orange);">${item.code}</span>
+            ${tagHtml}
+          </div>
+        </div>
+        <div class="gr-action">${actionBtn}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function setCatalogCategory(cat) {
+  activeCatalogCat = cat;
+  renderCatalog();
+  vibrate([15]);
+}
+
+async function executeOneTouchGrab(itemCode) {
+  if (!CURRENT_USER) return;
+  if (CURRENT_USER.role === 'VIEWER') {
+    showToast("Viewer rejimindəsiniz — avadanlıq götürmək icazəniz yoxdur", "warn");
+    return;
+  }
+
+  vibrate([40, 20, 60]);
+
+  try {
+    const res = await fetch('/api/action/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        item_code: itemCode,
+        user_id: CURRENT_USER.id
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta baş verdi');
+
+    triggerConfetti();
+    showToast(getRandomCheer() + " " + data.message, "success");
+    await fetchAppState();
+    renderAllViews();
+  } catch(err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ==================== 3. KİMDƏ NƏ VAR? (PEER-TO-PEER) ====================
+
+function renderPeopleView() {
+  const container = document.getElementById('people-container');
+  if (!container) return;
+
+  const users = STATE.users || [];
+  container.innerHTML = users.map(user => {
+    const userGear = (STATE.items || []).filter(i => i.current_holder_id === user.id);
+    const isMe = user.id === CURRENT_USER?.id;
+
+    let gearListHtml = '';
+    if (userGear.length === 0) {
+      gearListHtml = `<div style="font-size:12px; color:var(--text-muted); font-style:italic;">Hazırda üzərində avadanlıq yoxdur</div>`;
+    } else {
+      gearListHtml = userGear.map(item => {
+        const icon = CATEGORY_ICONS[item.category] || '📦';
+        const actionBtn = isMe 
+          ? `<button class="mg-return-btn" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">↩ Qaytar</button>`
+          : `<button class="btn-transfer-touch" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">🤝 MƏNƏ KEÇDİ</button>`;
+
+        return `
+          <div class="emp-item-row" onclick="openGearDetails('${item.code}')">
+            <span style="font-size:18px;">${icon}</span>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:13px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                ${item.name} #${item.unit_number}
+              </div>
+              <span style="font-family:monospace; font-size:10px; color:var(--orange);">${item.code}</span>
+            </div>
+            ${actionBtn}
+          </div>
+        `;
+      }).join('');
+    }
+
+    return `
+      <div class="employee-card">
+        <div class="emp-header">
+          <div class="emp-ava">${user.avatar || '👤'}</div>
+          <div>
+            <div class="emp-name">${user.name} ${isMe ? '<span style="color:var(--orange); font-size:12px;">(Siz)</span>' : ''}</div>
+            <span class="u-role-pill role-${(user.role || 'operator').toLowerCase()}">${user.role || 'OPERATOR'}</span>
+          </div>
+          <div class="emp-gear-count">${userGear.length} ədəd</div>
+        </div>
+        <div class="emp-items-grid">
+          ${gearListHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function openTransferSheet(itemCode) {
+  if (CURRENT_USER?.role === 'VIEWER') {
+    showToast("Viewer rejimindəsiniz — təhvil almaq icazəniz yoxdur", "warn");
+    return;
+  }
+
+  const item = (STATE.items || []).find(i => i.code === itemCode);
+  if (!item) return;
+
+  pendingTransferItem = item;
+  transferDefectBlob = null;
+  document.getElementById('transfer-modal-gear-title').textContent = `${item.name} #${item.unit_number} (${item.code})`;
+
+  const prevHolder = item.current_holder_id ? STATE.users.find(u => u.id === item.current_holder_id) : null;
+  document.getElementById('transfer-modal-prev-owner').textContent = prevHolder ? prevHolder.name : 'Naməlum';
+  document.getElementById('transfer-modal-cond').textContent = item.condition === 'good' ? '✅ Sağlam' : '⚠️ Qüsur var';
+
+  // Reset defect box
+  document.getElementById('transfer-defect-box').classList.add('hidden');
+  document.getElementById('transfer-defect-desc').value = '';
+  document.getElementById('transfer-defect-img').style.display = 'none';
+  document.getElementById('transfer-defect-ph').style.display = 'block';
+
+  openSheet('sheet-transfer');
+}
+
+function toggleTransferDefectBox() {
+  const box = document.getElementById('transfer-defect-box');
+  box.classList.toggle('hidden');
+}
+
+function previewTransferDefectPhoto(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  transferDefectBlob = file;
+  const img = document.getElementById('transfer-defect-img');
+  img.src = URL.createObjectURL(file);
+  img.style.display = 'block';
+  document.getElementById('transfer-defect-ph').style.display = 'none';
+}
+
+async function executeCleanTransfer() {
+  await executeHandoverRequest(true);
+}
+
+async function executeDefectTransfer() {
+  await executeHandoverRequest(false);
+}
+
+async function executeHandoverRequest(isClean) {
+  if (!pendingTransferItem || !CURRENT_USER) return;
+
+  let note = "";
+  let photoUrl = null;
+
+  if (!isClean) {
+    note = document.getElementById('transfer-defect-desc').value.trim();
+    if (!note && !transferDefectBlob) {
+      showToast("Zəhmət olmasa zədə şəklini çəkin və ya qeyd yazın", "warn");
+      return;
+    }
+    if (transferDefectBlob) {
+      const fd = new FormData();
+      fd.append("file", transferDefectBlob, "defect.jpg");
+      const upRes = await fetch("/api/upload-photo", { method: "POST", body: fd });
+      const upData = await upRes.json();
+      photoUrl = upData.url;
+    }
+  }
+
+  vibrate([50]);
+  closeAllSheets();
+
+  try {
+    const res = await fetch('/api/action/handover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        item_code: pendingTransferItem.code,
+        to_user_id: CURRENT_USER.id,
+        condition_confirmed: isClean,
+        damage_note: note,
+        damage_photo_url: photoUrl
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta baş verdi');
+
+    if (isClean) triggerConfetti();
+    showToast(data.message, "success");
+    await fetchAppState();
+    renderAllViews();
+  } catch(err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ==================== 4. DƏSTLƏR / KITS (ATOMIC CHECKOUT) ====================
+
+function renderKitsView() {
+  const container = document.getElementById('kits-container');
+  if (!container) return;
+
+  const kits = STATE.kits || [];
+  if (kits.length === 0) {
+    container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-muted); font-size:13px;">Hələlik heç bir dəst yaradılmayıb</div>`;
+    return;
+  }
+
+  container.innerHTML = kits.map(kit => {
+    const componentsHtml = (kit.items || []).map(ki => `
+      <span class="kit-pill">${ki.quantity}× ${ki.model_name}</span>
+    `).join('');
+
+    let actionBtnHtml = '';
+    if (kit.is_available) {
+      actionBtnHtml = `
+        <button class="kit-btn-grab ready" onclick="executeKitCheckout('${kit.id}')">
+          🎒 DƏSTİ 1 TOXUNUŞLA GÖTÜR
+        </button>
+      `;
+    } else {
+      const missingDetails = (kit.missing_items || []).map(m => `${m.model} (lazım: ${m.needed}, anbarda: ${m.available})`).join(', ');
+      actionBtnHtml = `
+        <button class="kit-btn-grab missing" onclick="showMissingKitAlert('${missingDetails}')">
+          ⚠️ DƏST NATAMAMDIR (Çatışmayan var)
+        </button>
+      `;
+    }
+
+    return `
+      <div class="kit-card">
+        <div class="kit-header">
+          <div class="kit-icon">${kit.icon || '🎒'}</div>
+          <div>
+            <div class="kit-title">${kit.name}</div>
+            <div class="kit-desc">${kit.description || ''}</div>
+          </div>
+        </div>
+        <div class="kit-components">
+          ${componentsHtml}
+        </div>
+        ${actionBtnHtml}
+      </div>
+    `;
+  }).join('');
+}
+
+function showMissingKitAlert(details) {
+  showToast(`Diqqət! Dəst natamamdır: ${details}`, "error");
+  vibrate([80, 50, 80]);
+}
+
+async function executeKitCheckout(kitId) {
+  if (!CURRENT_USER) return;
+  if (CURRENT_USER.role === 'VIEWER') {
+    showToast("Viewer rejimindəsiniz — dəst götürmək icazəniz yoxdur", "warn");
+    return;
+  }
+
+  vibrate([50, 30, 80]);
+
+  try {
+    const res = await fetch('/api/action/kit/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kit_id: kitId,
+        user_id: CURRENT_USER.id
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || data.detail || 'Dəst götürülə bilmədi');
+
+    triggerConfetti();
+    showToast(data.message, "success");
+    await fetchAppState();
+    renderAllViews();
+  } catch(err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ==================== 5. ZƏDƏLƏR VƏ TƏMİR İDARƏETMƏSİ ====================
+
+function renderDamagesView() {
+  const container = document.getElementById('damages-container');
+  if (!container) return;
+
+  const damages = STATE.damages || [];
+  if (damages.length === 0) {
+    container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-muted); font-size:13px;">Qeydə alınmış heç bir zədə yoxdur, bütün texnikalar saz vəziyyətdədir! 🎉</div>`;
+    return;
+  }
+
+  container.innerHTML = damages.map(d => {
+    const isResolved = d.resolved;
+    const photoHtml = d.photo_url ? `<img src="${d.photo_url}" style="width:100%; max-height:160px; object-fit:cover; border-radius:10px; margin-top:8px;">` : '';
+    const dateFormatted = new Date(d.created_at).toLocaleString('az-AZ', { dateStyle: 'short', timeStyle: 'short' });
+
+    let resolveAction = '';
+    if (isResolved) {
+      resolveAction = `
+        <div style="margin-top:8px; padding:8px 12px; background:var(--green-bg); border:1px solid rgba(0,230,118,0.3); border-radius:10px; font-size:11px; color:var(--green); font-weight:800;">
+          ✅ Təmir edildi (${d.resolved_by || 'Texnik'} · ${new Date(d.resolved_at).toLocaleDateString('az-AZ')})
+        </div>
+      `;
+    } else {
+      resolveAction = `
+        <button class="sheet-btn green" style="margin-top:10px; padding:10px; font-size:13px;" onclick="executeResolveDamage('${d.id}')">
+          ✅ TƏMİR OLUNDU / ZƏDƏ HƏLL EDİLDİ
+        </button>
+      `;
+    }
+
+    return `
+      <div style="background:var(--bg-card); border:1px solid ${isResolved ? 'var(--border-color)' : 'rgba(255,77,79,0.35)'}; border-radius:16px; padding:14px; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+          <div>
+            <span style="font-family:monospace; font-weight:900; color:var(--orange); font-size:12px;">${d.item_code}</span>
+            <span style="font-weight:800; font-size:14px; margin-left:6px;">${d.item_name} #${d.unit_number || ''}</span>
+          </div>
+          <span class="tag-badge ${isResolved ? 'tag-avail' : 'tag-dmg'}">${isResolved ? '✅ Təmirli' : (d.severity || 'Zədə')}</span>
+        </div>
+
+        <div style="font-size:13px; color:#fca5a5; margin:6px 0;">"${d.description || 'İzahat yoxdur'}"</div>
+
+        <div style="font-size:11px; color:var(--text-muted); line-height:1.5;">
+          <div>👤 <strong>Bildirən:</strong> ${d.reported_by_name}</div>
+          <div>⚠️ <strong>Məsuliyyətli şəxs:</strong> <span style="color:var(--red); font-weight:800;">${d.responsible_user_name || 'Naməlum'}</span></div>
+          <div>🕒 <strong>Tarix:</strong> ${dateFormatted}</div>
+        </div>
+
+        ${photoHtml}
+        ${resolveAction}
+      </div>
+    `;
+  }).join('');
+}
+
+async function executeResolveDamage(damageId) {
+  if (!CURRENT_USER) return;
+  vibrate([50]);
+
+  try {
+    const res = await fetch('/api/action/resolve-damage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        damage_id: damageId,
+        user_id: CURRENT_USER.id,
+        note: 'Təmir edildi və saz vəziyyətə gətirildi'
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta baş verdi');
+
+    triggerConfetti();
+    showToast(data.message, "success");
+    await fetchAppState();
+    renderAllViews();
+  } catch(err) {
+    showToast(err.message, "error");
+  }
+}
+
+function openReportDamageSheet() {
+  damageReportBlob = null;
+  document.getElementById('dmg-report-desc').value = '';
+  document.getElementById('dmg-report-img').style.display = 'none';
+  document.getElementById('dmg-report-ph').style.display = 'block';
+
+  // Populate gear select
+  const select = document.getElementById('dmg-report-gear-select');
+  select.innerHTML = (STATE.items || []).map(i => `
+    <option value="${i.code}">${i.code} — ${i.name} #${i.unit_number}</option>
+  `).join('');
+
+  openSheet('sheet-damage-report');
+}
+
+function previewDamagePhoto(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  damageReportBlob = file;
+  const img = document.getElementById('dmg-report-img');
+  img.src = URL.createObjectURL(file);
+  img.style.display = 'block';
+  document.getElementById('dmg-report-ph').style.display = 'none';
+}
+
+async function submitDamageReport() {
+  const itemCode = document.getElementById('dmg-report-gear-select').value;
+  const severity = document.getElementById('dmg-report-severity').value;
+  const desc = document.getElementById('dmg-report-desc').value.trim();
+
+  if (!desc && !damageReportBlob) {
+    showToast("Zəhmət olmasa zədə şəklini çəkin və ya təsvir edin", "warn");
+    return;
+  }
+
+  const fd = new FormData();
+  fd.append("item_code", itemCode);
+  fd.append("user_id", CURRENT_USER?.id || "u1");
+  fd.append("severity", severity);
+  fd.append("description", desc || "Zədə qeydə alındı");
+  if (damageReportBlob) {
+    fd.append("photo", damageReportBlob, "dmg.jpg");
+  }
+
+  vibrate([50]);
+  closeAllSheets();
+
+  try {
+    const res = await fetch('/api/action/report-damage', {
+      method: 'POST',
+      body: fd
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta baş verdi');
+
+    showToast("Zədə aktı rəsmi olaraq qeydə alındı!", "success");
+    await fetchAppState();
+    renderAllViews();
+  } catch(err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ==================== 6. STUDİYALAR VƏ MƏKANLAR ====================
+
+function renderStudiosView() {
+  const container = document.getElementById('studios-container');
+  if (!container) return;
+
+  const studios = STATE.studios || [];
+  container.innerHTML = studios.map(s => {
+    const inStudio = (STATE.items || []).filter(i => i.current_location === s.id && i.status !== 'in_use');
+    const stationary = (STATE.items || []).filter(i => i.home_location === s.id && i.is_stationary);
+
+    let pinNote = '';
+    if (s.id === 's2') pinNote = `<div style="font-size:11px; color:var(--orange); font-weight:800; margin-top:4px;">📌 4 Ədəd Kamera Ştativi Daimi Buradadır</div>`;
+    else if (stationary.length) pinNote = `<div style="font-size:11px; color:var(--blue); font-weight:800; margin-top:4px;">📌 ${stationary.length} ədəd stasionar quraşdırılmış texnika</div>`;
+
+    return `
+      <div class="employee-card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="font-size:16px; font-weight:900;">${s.name}</div>
+          <div class="emp-gear-count">${inStudio.length} avadanlıq</div>
+        </div>
+        <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${s.description || ''}</div>
+        ${pinNote}
+      </div>
+    `;
+  }).join('');
+}
+
+// ==================== 7. TARİXÇƏ (AUDIT LOG) ====================
+
+function renderHistoryView() {
+  const container = document.getElementById('history-container');
+  if (!container) return;
+
+  const history = STATE.history || [];
+  if (history.length === 0) {
+    container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-muted); font-size:13px;">Tarixçə hələlik boşdur</div>`;
+    return;
+  }
+
+  container.innerHTML = history.slice(0, 60).map(h => {
+    const date = new Date(h.timestamp).toLocaleDateString('az-AZ', { day: 'numeric', month: 'short' });
+    const time = new Date(h.timestamp).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' });
+
+    let actionLabel = '';
+    if (h.action === 'checkout') actionLabel = `<strong>${h.user_name}</strong> anbardan götürdü`;
+    else if (h.action === 'handover') actionLabel = `<strong>${h.from_user_name}</strong> ➔ <strong>${h.to_user_name}</strong> əldən-ələ keçdi`;
+    else if (h.action === 'return') actionLabel = `<strong>${h.user_name}</strong> ➔ ${h.studio_name || 'Baza'} qaytardı`;
+    else if (h.action === 'kit_checkout') actionLabel = `<strong>${h.user_name}</strong> dəstlə götürdü (${h.note})`;
+    else if (h.action === 'damage_resolved') actionLabel = `<strong>${h.user_name}</strong> zədəni həll etdi`;
+    else actionLabel = `<strong>${h.user_name}</strong> qüsur qeyd etdi: ${h.note || ''}`;
+
+    return `
+      <div style="background:var(--bg-surface); border-left:3px solid var(--orange); border-radius:0 12px 12px 0; padding:10px 14px; margin-bottom:6px; font-size:12px;">
+        <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
+          <span style="font-family:monospace; font-weight:800; color:var(--orange); font-size:10px;">${h.item_code || ''}</span>
+          <span style="font-size:10px; color:var(--text-muted);">${date} ${time}</span>
+        </div>
+        <div>${actionLabel}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ==================== 8. ADMIN ACTIONS (CREATE KIT, ADD GEAR, BACKUP) ====================
+
+function openCreateKitModal() {
+  document.getElementById('new-kit-name').value = '';
+  document.getElementById('new-kit-desc').value = '';
+  const container = document.getElementById('kit-builder-items-list');
+  container.innerHTML = '';
+  addKitBuilderRow();
+  openSheet('sheet-create-kit');
+}
+
+function addKitBuilderRow() {
+  const container = document.getElementById('kit-builder-items-list');
+  const uniqueModels = [...new Set((STATE.items || []).map(i => i.name))];
+  const modelOptions = uniqueModels.map(m => `<option value="${m}">${m}</option>`).join('');
+
+  const row = document.createElement('div');
+  row.style.display = 'flex';
+  row.style.gap = '8px';
+  row.style.alignItems = 'center';
+  row.innerHTML = `
+    <select class="kit-row-model search-input" style="flex:1; padding:8px 12px;">
+      ${modelOptions}
+    </select>
+    <input type="number" class="kit-row-qty search-input" value="1" min="1" style="width:70px; padding:8px 12px;">
+    <button onclick="this.parentElement.remove()" style="background:transparent; border:none; color:var(--red); font-size:16px; cursor:pointer;">✕</button>
+  `;
+  container.appendChild(row);
+}
+
+async function saveNewKit() {
+  const name = document.getElementById('new-kit-name').value.trim();
+  const desc = document.getElementById('new-kit-desc').value.trim();
+  if (!name) {
+    showToast("Zəhmət olmasa dəstin adını yazın", "warn");
+    return;
+  }
+
+  const rows = document.querySelectorAll('#kit-builder-items-list > div');
+  const items = [];
+  rows.forEach(r => {
+    const model = r.querySelector('.kit-row-model').value;
+    const qty = parseInt(r.querySelector('.kit-row-qty').value) || 1;
+    const sampleItem = STATE.items.find(i => i.name === model);
+    const cat = sampleItem ? sampleItem.category : "Digər";
+    items.push({ category: cat, model_name: model, quantity: qty });
+  });
+
+  if (items.length === 0) {
+    showToast("Dəstə ən azı 1 avadanlıq əlavə edin", "warn");
+    return;
+  }
+
+  closeAllSheets();
+
+  try {
+    const res = await fetch('/api/kits/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: name,
+        description: desc,
+        icon: '🎒',
+        user_id: CURRENT_USER.id,
+        items: items
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta');
+
+    showToast("Dəst uğurla yaradıldı!", "success");
+    await fetchAppState();
+    renderAllViews();
+  } catch(err) {
+    showToast(err.message, "error");
+  }
+}
+
+function openAddGearModal() {
+  document.getElementById('add-gear-name').value = '';
+  document.getElementById('add-gear-prefix').value = '';
+  document.getElementById('add-gear-count').value = 1;
+  openSheet('sheet-add-gear');
+}
+
+async function saveNewGear() {
+  const cat = document.getElementById('add-gear-cat').value;
+  const name = document.getElementById('add-gear-name').value.trim();
+  const prefix = document.getElementById('add-gear-prefix').value.trim().toUpperCase();
+  const count = parseInt(document.getElementById('add-gear-count').value) || 1;
+
+  if (!name || !prefix) {
+    showToast("Model və kod prefiksini qeyd edin", "warn");
+    return;
+  }
+
+  closeAllSheets();
+
+  try {
+    const res = await fetch('/api/items/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category: cat,
+        name: name,
+        code_prefix: prefix,
+        count: count,
+        home_location: 'baza',
+        is_stationary: false,
+        user_id: CURRENT_USER.id
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta');
+
+    showToast(data.message, "success");
+    await fetchAppState();
+    renderAllViews();
+  } catch(err) {
+    showToast(err.message, "error");
+  }
+}
+
+function exportDatabaseBackup() {
+  window.open('/api/backup', '_blank');
+  showToast("Baza nüsxəsi yüklənir...", "success");
+}
+
+// ==================== 9. USER MANAGEMENT ====================
+
+function openProfileSheet() {
+  if (!CURRENT_USER) return;
+  document.getElementById('prof-ava-lg').textContent = CURRENT_USER.avatar || '👑';
+  document.getElementById('prof-name-lg').textContent = CURRENT_USER.name;
+  document.getElementById('prof-role-lg').textContent = CURRENT_USER.role || 'OPERATOR';
+  openSheet('sheet-profile');
+}
+
+function switchUserAccount() {
+  closeAllSheets();
+  localStorage.removeItem('tc_user');
+  CURRENT_USER = null;
+  document.getElementById('main-app').classList.add('hidden');
+  showSplash();
+}
+
+function openEditUsersModal() {
+  closeAllSheets();
+  const container = document.getElementById('edit-users-list-container');
+  container.innerHTML = (STATE.users || []).map(u => `
+    <div style="background:var(--bg-card); border-radius:12px; padding:10px; display:flex; gap:8px; align-items:center;">
+      <span style="font-size:20px;">${u.avatar || '👤'}</span>
+      <input type="text" id="edit-user-name-${u.id}" class="search-input" value="${u.name}" style="flex:1; padding:8px 10px;">
+      <select id="edit-user-role-${u.id}" style="padding:8px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:8px; color:white; font-size:12px; outline:none;">
+        <option value="ADMIN" ${u.role === 'ADMIN' ? 'selected' : ''}>ADMIN</option>
+        <option value="OPERATOR" ${u.role === 'OPERATOR' ? 'selected' : ''}>OPERATOR</option>
+        <option value="VIEWER" ${u.role === 'VIEWER' ? 'selected' : ''}>VIEWER</option>
+      </select>
+    </div>
+  `).join('');
+  openSheet('sheet-edit-users');
+}
+
+async function saveUpdatedUsers() {
+  const updated = (STATE.users || []).map(u => {
+    const nameVal = document.getElementById(`edit-user-name-${u.id}`)?.value.trim();
+    const roleVal = document.getElementById(`edit-user-role-${u.id}`)?.value;
+    return {
+      ...u,
+      name: nameVal || u.name,
+      role: roleVal || u.role
+    };
+  });
+
+  closeAllSheets();
+
+  try {
+    const res = await fetch('/api/users/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ users: updated })
+    });
+    if (!res.ok) throw new Error('Yeniləmək olmadı');
+
+    showToast("İstifadəçi məlumatları yeniləndi", "success");
+    if (CURRENT_USER) {
+      CURRENT_USER = updated.find(u => u.id === CURRENT_USER.id) || CURRENT_USER;
+      localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+    }
+    await fetchAppState();
+    renderAllViews();
+  } catch(err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ==================== HELPERS, CONFETTI & UI ====================
+
+function switchNavTab(tabName) {
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab-btn').forEach(b => b.classList.remove('active'));
+
+  const targetPane = document.getElementById('tab-' + tabName);
+  if (targetPane) targetPane.classList.add('active');
+
+  const targetBtn = document.querySelector(`.nav-tab-btn[data-tab="${tabName}"]`);
+  if (targetBtn) targetBtn.classList.add('active');
+
+  vibrate([15]);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function openSheet(sheetId) {
+  const el = document.getElementById(sheetId);
+  if (el) el.classList.add('active');
+}
+
+function closeAllSheets() {
+  document.querySelectorAll('.sheet-overlay').forEach(s => s.classList.remove('active'));
+}
+
+function toggleTheme() {
+  const cur = document.body.getAttribute('data-theme') || 'dark';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.body.setAttribute('data-theme', next);
+  localStorage.setItem('tc_theme', next);
+  vibrate([20]);
+}
+
+function showToast(msg, type = "success") {
+  const t = document.getElementById('toast');
+  const icon = document.getElementById('toast-icon');
+  const text = document.getElementById('toast-text');
+
+  icon.textContent = type === 'success' ? '✅' : type === 'error' ? '❌' : '⚡';
+  text.textContent = msg;
+  t.className = `toast show ${type}`;
+
+  setTimeout(() => {
+    t.className = 'toast';
+  }, 3200);
+}
+
+function vibrate(pattern) {
+  if (navigator.vibrate) navigator.vibrate(pattern);
+}
+
+function getRandomCheer() {
+  return CHEER_MESSAGES[Math.floor(Math.random() * CHEER_MESSAGES.length)];
+}
+
+function triggerConfetti() {
+  const canvas = document.getElementById('confetti-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const particles = [];
+  const colors = ['#ff6b00', '#ff8533', '#00e676', '#38bdf8', '#c084fc', '#ffffff'];
+
+  for (let i = 0; i < 70; i++) {
+    particles.push({
+      x: canvas.width / 2 + (Math.random() - 0.5) * 80,
+      y: canvas.height * 0.4,
+      vx: (Math.random() - 0.5) * 12,
+      vy: -Math.random() * 12 - 4,
+      size: Math.random() * 7 + 3,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      rotation: Math.random() * 360,
+      rv: (Math.random() - 0.5) * 8,
+      life: 1
+    });
+  }
+
+  function frame() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let active = false;
+    particles.forEach(p => {
+      if (p.life <= 0) return;
+      active = true;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.35;
+      p.rotation += p.rv;
+      p.life -= 0.016;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rotation * Math.PI / 180);
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = p.life;
+      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+      ctx.restore();
+    });
+    if (active) requestAnimationFrame(frame);
+    else ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+  frame();
+}
+
+function populateDropdowns() {
+  // studio & category dropdowns ready
+}
+
+function openGearDetails(itemCode) {
+  // Can display extra details or timeline
+}
