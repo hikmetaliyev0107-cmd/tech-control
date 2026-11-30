@@ -29,6 +29,10 @@ os.makedirs(STATIC_DIR, exist_ok=True)
 
 app = FastAPI(title="Tech Control API", version="2.0.0")
 
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "app": "Tech Control"}
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
