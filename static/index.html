@@ -11,7 +11,7 @@
   <link rel="manifest" href="/static/manifest.json">
   <link rel="apple-touch-icon" href="/static/icon.png">
   <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=4.2">
+  <link rel="stylesheet" href="/static/style.css?v=5.0">
 </head>
 <body>
 
@@ -439,15 +439,54 @@
   <div id="sheet-profile" class="sheet-overlay">
     <div class="sheet-panel">
       <div class="sheet-drag-handle"></div>
+      
       <div style="text-align: center; margin-bottom: 14px;">
-        <div id="prof-ava-lg" style="width:60px; height:60px; border-radius:50%; background:linear-gradient(135deg,var(--orange),#ff8533); display:flex; align-items:center; justify-content:center; font-size:28px; margin:0 auto 8px;">👑</div>
-        <div id="prof-name-lg" style="font-size:18px; font-weight:900;">Admin</div>
-        <div id="prof-role-lg" style="font-size:12px; color:var(--orange); font-weight:800;">ADMIN</div>
+        <div id="prof-ava-lg" class="profile-avatar-large" onclick="toggleAvatarPicker()" title="Loqonu dəyişmək üçün toxunun">👑</div>
+        <div style="font-size: 11px; color: var(--orange); font-weight: 700; cursor: pointer; margin-top: 4px;" onclick="toggleAvatarPicker()">
+          🔄 Loqonu / Şəkli Dəyiş
+        </div>
+      </div>
+
+      <!-- AVATAR / LOGO PICKER -->
+      <div id="avatar-picker-box" style="display: none; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 14px; padding: 12px; margin-bottom: 14px;">
+        <div style="font-size: 11px; font-weight: 800; color: var(--text-muted); margin-bottom: 8px; text-transform: uppercase;">
+          Hazır loqolar və emojilər:
+        </div>
+        <div class="avatar-emoji-grid" id="avatar-emoji-grid"></div>
+
+        <div style="margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-color); display: flex; align-items: center; justify-content: space-between;">
+          <span style="font-size: 11px; font-weight: 700; color: var(--text-secondary);">Və ya şəxsi şəkil yüklə:</span>
+          <label class="btn-upload-avatar">
+            📁 Şəkil Seç
+            <input type="file" id="avatar-file-input" accept="image/*" style="display:none;" onchange="handleAvatarFileUpload(event)">
+          </label>
+        </div>
+      </div>
+
+      <!-- USER EDIT FORM -->
+      <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;">
+        <div>
+          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Ad və Soyad:</label>
+          <input type="text" id="prof-name-input" class="search-input" style="width: 100%; margin-top: 4px; padding: 10px 12px; font-weight: 700;">
+        </div>
+
+        <div>
+          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">İşçi Rolu (Vəzifə):</label>
+          <select id="prof-role-select" class="role-select-box" style="width: 100%; margin-top: 4px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 10px; color: white; font-size: 13px; font-weight: 700; outline: none;">
+            <option value="OPERATOR">📹 OPERATOR</option>
+            <option value="İŞIQ RƏSSAMI">💡 İŞIQ RƏSSAMI</option>
+            <option value="TEXNİK">🛠️ TEXNİK</option>
+            <option value="REJİSSOR">🎬 REJİSSOR</option>
+            <option value="ADMIN">👑 ADMIN</option>
+            <option value="VIEWER">👁️ VIEWER</option>
+          </select>
+        </div>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:8px;">
+        <button class="sheet-btn orange" onclick="savePersonalProfile()">💾 Məlumatları Yadda Saxla</button>
         <button class="sheet-btn outline" onclick="switchUserAccount()">👤 Hesabdan Çıx / İstifadəçi Dəyiş</button>
-        <button class="sheet-btn outline" onclick="openEditUsersModal()">✏️ İşçilərin Adlarını Redaktə Et</button>
+        <button id="btn-admin-edit-all" class="sheet-btn outline" onclick="openEditUsersModal()" style="display:none;">⚙️ Bütün İşçiləri İdarə Et (Admin)</button>
         <button class="sheet-btn outline" onclick="closeAllSheets()">Bağla</button>
       </div>
     </div>
@@ -464,6 +503,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=4.2"></script>
+  <script src="/static/app.js?v=5.0"></script>
 </body>
 </html>

@@ -22,11 +22,11 @@ let damageReportBlob = null;
 
 const CATEGORY_ICONS = {
   'Kameralar': '📹',
-  'Obyektivlər': '<img src="/static/icons/lens.svg?v=2" class="cat-svg-icon" alt="Obyektiv">',
+  'Obyektivlər': '<img src="/static/icons/lens.png?v=5" class="cat-svg-icon" alt="Obyektiv">',
   'İşıqlar': '💡',
-  'Ştativ və dayaqlar': '<img src="/static/icons/tripod.svg?v=2" class="cat-svg-icon" alt="Ştativ">',
+  'Ştativ və dayaqlar': '<img src="/static/icons/tripod.png?v=5" class="cat-svg-icon" alt="Ştativ">',
   'Batareya və adapterlər': '🔋',
-  'Stabilizatorlar': '<img src="/static/icons/stabilizer.svg?v=2" class="cat-svg-icon" alt="Stabilizator">',
+  'Stabilizatorlar': '<img src="/static/icons/stabilizer.png?v=5" class="cat-svg-icon" alt="Stabilizator">',
   'Simsiz ötürücülər': '📡',
   'Softbox və modifikatorlar': '☂️',
   'İşıq aksesuarları': '🎛️'
@@ -89,6 +89,24 @@ async function fetchAppState() {
 
 // ==================== USER LOGIN & SPLASH ====================
 
+function renderUserAvatar(avatar, size = 28) {
+  const av = avatar || '👤';
+  if (typeof av === 'string' && (av.startsWith('/') || av.startsWith('http') || av.startsWith('data:'))) {
+    return `<img src="${av}" class="u-avatar-img" alt="avatar" style="width:${size}px; height:${size}px; border-radius:50%; object-fit:cover; display:inline-block; vertical-align:middle;">`;
+  }
+  return av;
+}
+
+function getRoleBadgeClass(role) {
+  const r = (role || 'operator').toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/ə/g, 'e')
+    .replace(/ı/g, 'i')
+    .replace(/ş/g, 's')
+    .replace(/ç/g, 'c');
+  return `role-${r}`;
+}
+
 function showSplash() {
   const splash = document.getElementById('splash');
   splash.style.display = 'flex';
@@ -98,9 +116,9 @@ function showSplash() {
   if (STATE.users && STATE.users.length) {
     container.innerHTML = STATE.users.map(u => `
       <div class="user-select-row" onclick="loginUser('${u.id}')">
-        <div class="u-avatar-badge">${u.avatar || '🎬'}</div>
+        <div class="u-avatar-badge">${renderUserAvatar(u.avatar, 30)}</div>
         <div>${u.name}</div>
-        <span class="u-role-pill role-${(u.role || 'operator').toLowerCase()}">${u.role || 'OPERATOR'}</span>
+        <span class="u-role-pill ${getRoleBadgeClass(u.role)}">${u.role || 'OPERATOR'}</span>
       </div>
     `).join('');
   }
@@ -128,9 +146,11 @@ function enterMainApp() {
 
 function updateUserHeader() {
   if (!CURRENT_USER) return;
-  document.getElementById('hdr-avatar').textContent = CURRENT_USER.avatar || '👤';
+  document.getElementById('hdr-avatar').innerHTML = renderUserAvatar(CURRENT_USER.avatar, 32);
   document.getElementById('hdr-name').textContent = CURRENT_USER.name;
-  document.getElementById('hdr-role-badge').textContent = CURRENT_USER.role || 'OPERATOR';
+  const roleBadge = document.getElementById('hdr-role-badge');
+  roleBadge.textContent = CURRENT_USER.role || 'OPERATOR';
+  roleBadge.className = 'u-role-pill ' + getRoleBadgeClass(CURRENT_USER.role);
 
   // Toggle admin visibility in bottom navigation
   const adminNav = document.getElementById('nav-btn-admin');
@@ -420,10 +440,10 @@ function renderPeopleView() {
     return `
       <div class="employee-card">
         <div class="emp-header">
-          <div class="emp-ava">${user.avatar || '👤'}</div>
+          <div class="emp-ava">${renderUserAvatar(user.avatar, 36)}</div>
           <div>
             <div class="emp-name">${user.name} ${isMe ? '<span style="color:var(--orange); font-size:12px;">(Siz)</span>' : ''}</div>
-            <span class="u-role-pill role-${(user.role || 'operator').toLowerCase()}">${user.role || 'OPERATOR'}</span>
+            <span class="u-role-pill ${getRoleBadgeClass(user.role)}">${user.role || 'OPERATOR'}</span>
           </div>
           <div class="emp-gear-count">${userGear.length} ədəd</div>
         </div>
@@ -956,14 +976,126 @@ function exportDatabaseBackup() {
   showToast("Baza nüsxəsi yüklənir...", "success");
 }
 
-// ==================== 9. USER MANAGEMENT ====================
+// ==================== 9. USER MANAGEMENT & PROFILE ====================
+
+let selectedProfileAvatar = null;
+const AVATAR_PRESETS = [
+  '👑', '🎬', '📹', '💡', '🛠️', '🎙️',
+  '🎧', '📸', '⚡', '🎯', '🕶️', '🚀',
+  '⭐', '🔥', '🦁', '🦅', '🐺', '🦾',
+  '👔', '🎩', '🎨', '💼', '💻', '🔮'
+];
 
 function openProfileSheet() {
   if (!CURRENT_USER) return;
-  document.getElementById('prof-ava-lg').textContent = CURRENT_USER.avatar || '👑';
-  document.getElementById('prof-name-lg').textContent = CURRENT_USER.name;
-  document.getElementById('prof-role-lg').textContent = CURRENT_USER.role || 'OPERATOR';
+  selectedProfileAvatar = CURRENT_USER.avatar || '👑';
+  document.getElementById('prof-ava-lg').innerHTML = renderUserAvatar(selectedProfileAvatar, 64);
+  document.getElementById('prof-name-input').value = CURRENT_USER.name || '';
+  document.getElementById('prof-role-select').value = CURRENT_USER.role || 'OPERATOR';
+
+  // Render emoji picker presets
+  const grid = document.getElementById('avatar-emoji-grid');
+  if (grid) {
+    grid.innerHTML = AVATAR_PRESETS.map(em => `
+      <div class="avatar-emoji-item ${em === selectedProfileAvatar ? 'selected' : ''}" onclick="selectAvatarPreset('${em}')">
+        ${em}
+      </div>
+    `).join('');
+  }
+
+  // Hide picker box by default
+  const pickerBox = document.getElementById('avatar-picker-box');
+  if (pickerBox) pickerBox.style.display = 'none';
+
+  // Toggle admin batch edit button
+  const adminBtn = document.getElementById('btn-admin-edit-all');
+  if (adminBtn) {
+    adminBtn.style.display = (CURRENT_USER.role === 'ADMIN') ? 'block' : 'none';
+  }
+
   openSheet('sheet-profile');
+}
+
+function toggleAvatarPicker() {
+  const pickerBox = document.getElementById('avatar-picker-box');
+  if (!pickerBox) return;
+  pickerBox.style.display = (pickerBox.style.display === 'none' || !pickerBox.style.display) ? 'block' : 'none';
+}
+
+function selectAvatarPreset(emoji) {
+  selectedProfileAvatar = emoji;
+  document.getElementById('prof-ava-lg').innerHTML = renderUserAvatar(selectedProfileAvatar, 64);
+  document.querySelectorAll('.avatar-emoji-item').forEach(el => {
+    el.classList.toggle('selected', el.textContent.trim() === emoji);
+  });
+  showToast("Loqo seçildi: " + emoji, "success");
+}
+
+async function handleAvatarFileUpload(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+
+  const formData = new FormData();
+  formData.append('photo', file);
+
+  showToast("Şəkil yüklənir...", "success");
+  try {
+    const res = await fetch('/api/upload-photo', {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Yükləmə xətası');
+
+    selectedProfileAvatar = data.url;
+    document.getElementById('prof-ava-lg').innerHTML = renderUserAvatar(selectedProfileAvatar, 64);
+    showToast("Şəkil uğurla seçildi!", "success");
+  } catch (err) {
+    showToast("Şəkil yüklənmədi: " + err.message, "error");
+  }
+}
+
+async function savePersonalProfile() {
+  if (!CURRENT_USER) return;
+  const nameVal = document.getElementById('prof-name-input').value.trim();
+  const roleVal = document.getElementById('prof-role-select').value;
+
+  if (!nameVal) {
+    showToast("Ad və soyad boş ola bilməz!", "error");
+    return;
+  }
+
+  const avatarVal = selectedProfileAvatar || CURRENT_USER.avatar || '👤';
+
+  try {
+    const res = await fetch('/api/users/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        users: [{
+          id: CURRENT_USER.id,
+          name: nameVal,
+          role: roleVal,
+          avatar: avatarVal
+        }]
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta baş verdi');
+
+    CURRENT_USER.name = nameVal;
+    CURRENT_USER.role = roleVal;
+    CURRENT_USER.avatar = avatarVal;
+    localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+
+    closeAllSheets();
+    showToast("Profil məlumatlarınız yeniləndi! 🎉", "success");
+    await fetchAppState();
+    updateUserHeader();
+    renderAllViews();
+  } catch(err) {
+    showToast("Yadda saxlamaq olmadı: " + err.message, "error");
+  }
 }
 
 function switchUserAccount() {
@@ -977,14 +1109,21 @@ function switchUserAccount() {
 function openEditUsersModal() {
   closeAllSheets();
   const container = document.getElementById('edit-users-list-container');
+  const roles = [
+    { val: 'OPERATOR', label: '📹 OPERATOR' },
+    { val: 'İŞIQ RƏSSAMI', label: '💡 İŞIQ RƏSSAMI' },
+    { val: 'TEXNİK', label: '🛠️ TEXNİK' },
+    { val: 'REJİSSOR', label: '🎬 REJİSSOR' },
+    { val: 'ADMIN', label: '👑 ADMIN' },
+    { val: 'VIEWER', label: '👁️ VIEWER' }
+  ];
+
   container.innerHTML = (STATE.users || []).map(u => `
     <div style="background:var(--bg-card); border-radius:12px; padding:10px; display:flex; gap:8px; align-items:center;">
-      <span style="font-size:20px;">${u.avatar || '👤'}</span>
+      <span style="font-size:20px; width:28px; text-align:center;">${renderUserAvatar(u.avatar, 24)}</span>
       <input type="text" id="edit-user-name-${u.id}" class="search-input" value="${u.name}" style="flex:1; padding:8px 10px;">
       <select id="edit-user-role-${u.id}" style="padding:8px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:8px; color:white; font-size:12px; outline:none;">
-        <option value="ADMIN" ${u.role === 'ADMIN' ? 'selected' : ''}>ADMIN</option>
-        <option value="OPERATOR" ${u.role === 'OPERATOR' ? 'selected' : ''}>OPERATOR</option>
-        <option value="VIEWER" ${u.role === 'VIEWER' ? 'selected' : ''}>VIEWER</option>
+        ${roles.map(r => `<option value="${r.val}" ${u.role === r.val ? 'selected' : ''}>${r.label}</option>`).join('')}
       </select>
     </div>
   `).join('');
@@ -1018,6 +1157,7 @@ async function saveUpdatedUsers() {
       localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
     }
     await fetchAppState();
+    updateUserHeader();
     renderAllViews();
   } catch(err) {
     showToast(err.message, "error");
