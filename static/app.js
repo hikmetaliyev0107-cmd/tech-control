@@ -1273,6 +1273,155 @@ function populateDropdowns() {
   // studio & category dropdowns ready
 }
 
+// ==================== GEAR DETAILS & DELETION ====================
+
+let currentDetailItemCode = null;
+
 function openGearDetails(itemCode) {
-  // Can display extra details or timeline
+  const item = (STATE.items || []).find(i => i.code === itemCode);
+  if (!item) return;
+
+  currentDetailItemCode = itemCode;
+
+  const icon = CATEGORY_ICONS[item.category] || '📦';
+  document.getElementById('gd-icon').innerHTML = icon;
+  document.getElementById('gd-name').textContent = `${item.name} #${String(item.unit_number).padStart(2, '0')}`;
+  document.getElementById('gd-code').textContent = item.code;
+  document.getElementById('gd-cat').textContent = item.category;
+
+  // Condition
+  let condText = 'İdeal (Qüsursuz)';
+  if (item.condition === 'minor_defect') condText = '⚠️ Kiçik Qüsur';
+  else if (item.condition === 'broken') condText = '💔 Sınıq / Təmirdə';
+  document.getElementById('gd-condition').textContent = condText;
+
+  // Holder / Status
+  const isAvail = item.status === 'available';
+  const isMine = item.current_holder_id === CURRENT_USER?.id;
+  const holder = item.current_holder_id ? (STATE.users || []).find(u => u.id === item.current_holder_id) : null;
+  const holderName = holder ? holder.name : 'Naməlum';
+
+  document.getElementById('gd-holder').textContent = isAvail ? 'Anbar (Baza)' : holderName;
+
+  let pillHtml = '';
+  if (isMine) pillHtml = `<span class="tag-badge tag-avail">📸 Məndədir</span>`;
+  else if (isAvail) pillHtml = `<span class="tag-badge tag-avail">✅ Anbarda</span>`;
+  else pillHtml = `<span class="tag-badge tag-inuse">🔴 ${holderName} əlindədir</span>`;
+  
+  const statusPillEl = document.getElementById('gd-status-pill');
+  if (statusPillEl) {
+    statusPillEl.outerHTML = `<span id="gd-status-pill">${pillHtml}</span>`;
+  }
+
+  // Primary Action Buttons
+  const actionsContainer = document.getElementById('gd-primary-actions');
+  let btns = '';
+  if (isMine) {
+    btns = `<button class="sheet-btn orange" onclick="closeAllSheets(); openReturnConfirmSheet('${item.code}')">↩ Anbara Qaytar</button>`;
+  } else if (isAvail) {
+    btns = `<button class="sheet-btn orange" onclick="closeAllSheets(); executeOneTouchGrab('${item.code}')">✋ Bir Toxunuşla Götür</button>`;
+  } else {
+    btns = `<button class="sheet-btn orange" onclick="closeAllSheets(); openTransferSheet('${item.code}')">🤝 Təhvil Al</button>`;
+  }
+  if (actionsContainer) {
+    actionsContainer.innerHTML = btns;
+  }
+
+  openSheet('sheet-gear-detail');
+}
+
+async function confirmDeleteCurrentGear() {
+  if (!currentDetailItemCode) return;
+  await deleteGearItem(currentDetailItemCode);
+}
+
+async function deleteGearItem(itemCode) {
+  const item = (STATE.items || []).find(i => i.code === itemCode);
+  const displayName = item ? `${item.name} (${item.code})` : itemCode;
+
+  const confirmed = window.confirm(`DİQQƏT: '${displayName}' avadanlığını bazadan birdəfəlik silmək istədiyinizə əminsiniz?\n\nBu əməliyyat geri qaytarıla bilməz!`);
+  if (!confirmed) return;
+
+  try {
+    const userId = CURRENT_USER?.id || '';
+    const res = await fetch(`/api/items/delete/${encodeURIComponent(itemCode)}?user_id=${encodeURIComponent(userId)}`, {
+      method: 'POST'
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Silmək mümkün olmadı');
+
+    closeAllSheets();
+    showToast(data.message || `'${displayName}' bazadan silindi`, "success");
+    await fetchAppState();
+    renderAllViews();
+
+    // If manage gear sheet was open, refresh its list
+    const manageSheet = document.getElementById('sheet-manage-gear');
+    if (manageSheet && manageSheet.classList.contains('active')) {
+      renderManageGearList();
+    }
+  } catch(err) {
+    showToast("Xəta: " + err.message, "error");
+  }
+}
+
+function openManageGearModal() {
+  closeAllSheets();
+  const searchInput = document.getElementById('manage-gear-search');
+  if (searchInput) searchInput.value = '';
+  renderManageGearList();
+  openSheet('sheet-manage-gear');
+}
+
+function renderManageGearList() {
+  const container = document.getElementById('manage-gear-list-container');
+  if (!container) return;
+  const countEl = document.getElementById('mg-total-count');
+  const search = (document.getElementById('manage-gear-search')?.value || '').toLowerCase().trim();
+
+  let items = (STATE.items || []);
+  if (countEl) countEl.textContent = `Cəmi: ${items.length} ədəd`;
+
+  if (search) {
+    items = items.filter(i => 
+      i.name.toLowerCase().includes(search) || 
+      i.code.toLowerCase().includes(search) || 
+      i.category.toLowerCase().includes(search)
+    );
+  }
+
+  if (items.length === 0) {
+    container.innerHTML = `<div style="text-align:center; padding:24px; color:var(--text-muted); font-size:13px;">Avadanlıq tapılmadı</div>`;
+    return;
+  }
+
+  container.innerHTML = items.map(item => {
+    const icon = CATEGORY_ICONS[item.category] || '📦';
+    const isAvail = item.status === 'available';
+    const holder = item.current_holder_id ? (STATE.users || []).find(u => u.id === item.current_holder_id) : null;
+    const statusText = isAvail ? 'Anbarda' : (holder ? holder.name : 'İstifadədə');
+
+    return `
+      <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:10px;">
+        <div style="font-size:22px; width:28px; text-align:center;">${icon}</div>
+        <div style="flex:1; min-width:0;">
+          <div style="font-size:13px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+            ${item.name} #${String(item.unit_number).padStart(2, '0')}
+          </div>
+          <div style="font-size:11px; color:var(--text-muted); display:flex; gap:6px; align-items:center; margin-top:2px;">
+            <span style="font-family:monospace; color:var(--orange); font-weight:700;">${item.code}</span>
+            <span>·</span>
+            <span>${statusText}</span>
+          </div>
+        </div>
+        <button class="sheet-btn" style="width:auto; padding:6px 12px; font-size:11px; font-weight:800; background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.4); color:#f87171;" onclick="deleteGearItem('${item.code}')">
+          🗑️ Sil
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+function filterManageGearList() {
+  renderManageGearList();
 }

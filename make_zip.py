@@ -10,6 +10,9 @@ static_zip_path = os.path.join(base_dir, 'static', zip_name)
 include_files = [
     'server.py',
     'init_sqlite.py',
+    'requirements.txt',
+    'Dockerfile',
+    'render.yaml',
     'build_apk.py',
     'customize_apk.py',
     'test_system.py',
@@ -17,7 +20,8 @@ include_files = [
     'TECHNICAL_DOCUMENTATION.md',
     'README.md',
     'TechControl.apk',
-    'start_app.bat'
+    'start_app.bat',
+    'open_firewall.bat'
 ]
 
 with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:

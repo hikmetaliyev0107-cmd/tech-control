@@ -780,6 +780,58 @@ def admin_update_item_status(req: UpdateItemStatusReq):
     finally:
         conn.close()
 
+@app.post("/api/items/delete/{item_code}")
+def admin_delete_item(item_code: str, user_id: Optional[str] = None):
+    conn = get_db()
+    c = conn.cursor()
+    now = datetime.now().isoformat()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("SELECT * FROM items WHERE code = ? OR id = ?", (item_code, item_code))
+        item = c.fetchone()
+        if not item:
+            raise HTTPException(status_code=404, detail="Avadanlıq tapılmadı")
+        
+        user_name = "Admin"
+        if user_id:
+            c.execute("SELECT name FROM users WHERE id = ?", (user_id,))
+            u = c.fetchone()
+            if u:
+                user_name = u["name"]
+
+        # Clean from studio_gear if any
+        c.execute("DELETE FROM studio_gear WHERE gear_id = ?", (item["id"],))
+
+        # Clean from damages if any
+        c.execute("DELETE FROM damages WHERE item_code = ?", (item["code"],))
+
+        # Clean from kits if any
+        c.execute("DELETE FROM kit_items WHERE model_name = ?", (item["name"],))
+
+        # Log to history
+        c.execute("""
+            INSERT INTO history (
+                id, action, item_code, item_name, unit_number,
+                user_name, note, timestamp
+            ) VALUES (?, 'delete_item', ?, ?, ?, ?, 'Avadanlıq bazadan silindi', ?)
+        """, (
+            str(uuid.uuid4()), item["code"], item["name"], item["unit_number"],
+            user_name, now
+        ))
+
+        # Delete the item
+        c.execute("DELETE FROM items WHERE id = ?", (item["id"],))
+        conn.commit()
+        return {"success": True, "message": f"'{item['name']}' ({item['code']}) bazadan tamamilə silindi"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
 @app.post("/api/users/update")
 def update_users(req: UpdateUsersReq):
     conn = get_db()

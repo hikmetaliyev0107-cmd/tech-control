@@ -11,7 +11,7 @@
   <link rel="manifest" href="/static/manifest.json">
   <link rel="apple-touch-icon" href="/static/icon.png">
   <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=5.0">
+  <link rel="stylesheet" href="/static/style.css?v=5.1">
 </head>
 <body>
 
@@ -226,6 +226,9 @@
           <button class="sheet-btn orange" onclick="openAddGearModal()">
             ➕ Yeni Avadanlıq Əlavə Et
           </button>
+          <button class="sheet-btn outline" style="border-color: rgba(239, 68, 68, 0.4); color: #f87171;" onclick="openManageGearModal()">
+            🗑️ Avadanlıqları Sil və İdarə Et
+          </button>
           <button class="sheet-btn outline" onclick="openCreateKitModal()">
             🎒 Yeni Çəkiliş Dəsti Yarat
           </button>
@@ -235,6 +238,9 @@
           <button class="sheet-btn outline" onclick="exportDatabaseBackup()">
             💾 Bütün Bazanın Nüsxəsini Yüklə (Backup .db)
           </button>
+          <a href="/static/TechControl_FullProject.zip" download="TechControl_FullProject.zip" class="sheet-btn outline" style="text-align: center; text-decoration: none; color: var(--text-primary);">
+            📦 Bütün Layihə Kodlarını Yüklə (.ZIP)
+          </a>
         </div>
       </section>
 
@@ -435,6 +441,74 @@
     </div>
   </div>
 
+  <!-- SHEET: GEAR DETAIL & DELETE -->
+  <div id="sheet-gear-detail" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      
+      <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 16px;">
+        <div id="gd-icon" class="gear-card-icon" style="width: 52px; height: 52px; font-size: 26px; display: flex; align-items: center; justify-content: center;">📦</div>
+        <div style="flex: 1;">
+          <div id="gd-name" style="font-size: 17px; font-weight: 900; line-height: 1.2;">Sony FX3 #01</div>
+          <div style="display: flex; gap: 6px; margin-top: 4px; align-items: center; flex-wrap: wrap;">
+            <span id="gd-code" style="font-family: monospace; font-weight: 800; color: var(--orange); font-size: 12px; background: rgba(255,107,0,0.15); padding: 2px 6px; border-radius: 6px;">CAM-FX3-01</span>
+            <span id="gd-status-pill" class="tag-badge tag-avail">✅ Anbarda</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px; margin-bottom: 14px; font-size: 13px;">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+          <span style="color: var(--text-muted);">Kateqoriya:</span>
+          <span id="gd-cat" style="font-weight: 700;">Kameralar</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+          <span style="color: var(--text-muted);">Vəziyyət:</span>
+          <span id="gd-condition" style="font-weight: 700;">İdeal</span>
+        </div>
+        <div style="display: flex; justify-content: space-between;">
+          <span style="color: var(--text-muted);">Cari Yer / Məsul:</span>
+          <span id="gd-holder" style="font-weight: 700;">Anbar (Baza)</span>
+        </div>
+      </div>
+
+      <!-- Quick Action Buttons -->
+      <div id="gd-primary-actions" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px;">
+        <!-- Dynamic buttons (Grab, Return, Transfer) -->
+      </div>
+
+      <!-- DANGER ZONE: DELETE GEAR -->
+      <div id="gd-admin-actions" style="padding-top: 10px; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: 8px;">
+        <button class="sheet-btn" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #f87171;" onclick="confirmDeleteCurrentGear()">
+          🗑️ Bu Avadanlığı Bazadan Sil
+        </button>
+      </div>
+
+      <button class="sheet-btn outline" onclick="closeAllSheets()" style="margin-top: 8px;">Bağla</button>
+    </div>
+  </div>
+
+  <!-- SHEET: ADMIN MANAGE & DELETE GEAR -->
+  <div id="sheet-manage-gear" class="sheet-overlay">
+    <div class="sheet-panel" style="max-height: 85vh; display: flex; flex-direction: column;">
+      <div class="sheet-drag-handle"></div>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div style="font-size: 17px; font-weight: 900; color: #f87171;">🗑️ Avadanlıqları Sil və İdarə Et</div>
+        <span id="mg-total-count" style="font-size: 12px; font-weight: 800; color: var(--text-muted);"></span>
+      </div>
+
+      <div style="margin-bottom: 10px;">
+        <input type="text" id="manage-gear-search" class="search-input" placeholder="Avadanlıq adı və ya kod axtar..." oninput="filterManageGearList()">
+      </div>
+
+      <div id="manage-gear-list-container" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; max-height: 52vh; padding-right: 4px;">
+        <!-- Dynamic list of gear with delete buttons -->
+      </div>
+
+      <button class="sheet-btn outline" onclick="closeAllSheets()">Bağla</button>
+    </div>
+  </div>
+
   <!-- SHEET: PROFILE & USER EDIT -->
   <div id="sheet-profile" class="sheet-overlay">
     <div class="sheet-panel">
@@ -503,6 +577,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=5.0"></script>
+  <script src="/static/app.js?v=5.1"></script>
 </body>
 </html>
