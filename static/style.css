@@ -853,36 +853,41 @@ body {
 }
 
 /* Custom Category Icons (Lens, Tripod, Stabilizer) */
+.cat-svg-icon,
 .cat-custom-icon {
-  width: 1.22em;
-  height: 1.22em;
+  width: 1.25em;
+  height: 1.25em;
   vertical-align: -0.22em;
   display: inline-block;
   object-fit: contain;
-  filter: brightness(0) invert(1);
   transition: transform 0.15s ease;
 }
 
-[data-theme="light"] .cat-custom-icon {
-  filter: brightness(0);
+.mg-icon .cat-svg-icon,
+.mg-icon .cat-custom-icon {
+  width: 30px;
+  height: 30px;
+  vertical-align: middle;
 }
 
-.mg-icon .cat-custom-icon {
+.filter-chip .cat-svg-icon,
+.filter-chip .cat-custom-icon {
+  width: 17px;
+  height: 17px;
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+
+.gear-card-icon .cat-svg-icon,
+.gear-card-icon .cat-custom-icon {
   width: 28px;
   height: 28px;
   vertical-align: middle;
 }
 
-.filter-chip .cat-custom-icon {
-  width: 16px;
-  height: 16px;
-  margin-right: 4px;
-  vertical-align: -2px;
-}
-
-.gear-card-icon .cat-custom-icon {
-  width: 28px;
-  height: 28px;
+.emp-item-row .cat-svg-icon {
+  width: 20px;
+  height: 20px;
   vertical-align: middle;
 }
 
