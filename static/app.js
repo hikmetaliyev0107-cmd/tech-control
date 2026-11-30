@@ -22,11 +22,11 @@ let damageReportBlob = null;
 
 const CATEGORY_ICONS = {
   'Kameralar': '📹',
-  'Obyektivlər': '🔍',
+  'Obyektivlər': '<img src="/static/icons/icon_lens.png" class="cat-custom-icon" alt="Obyektiv">',
   'İşıqlar': '💡',
-  'Ştativ və dayaqlar': '🔭',
+  'Ştativ və dayaqlar': '<img src="/static/icons/icon_tripod.png" class="cat-custom-icon" alt="Ştativ">',
   'Batareya və adapterlər': '🔋',
-  'Stabilizatorlar': '🎯',
+  'Stabilizatorlar': '<img src="/static/icons/icon_stabilizer.png" class="cat-custom-icon" alt="Stabilizator">',
   'Simsiz ötürücülər': '📡',
   'Softbox və modifikatorlar': '☂️',
   'İşıq aksesuarları': '🎛️'
