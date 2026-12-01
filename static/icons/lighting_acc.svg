@@ -1,0 +1,22 @@
+<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Cut out front circle cleanly for 100% transparent background -->
+    <mask id="cut-front">
+      <rect width="64" height="64" fill="white"/>
+      <circle cx="42" cy="40" r="18" fill="black"/>
+    </mask>
+  </defs>
+  <!-- Rear element: Studio Filter / Scrim Frame (Setka) with diagonal mesh -->
+  <g mask="url(#cut-front)">
+    <rect x="7" y="7" width="35" height="35" rx="6" fill="rgba(255,255,255,0.08)" stroke="#FFFFFF" stroke-width="3.8"/>
+    <!-- Clean diagonal setka (mesh) lines -->
+    <path d="M13 22L22 13M13 34L34 13M22 37L37 22" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>
+  </g>
+  <!-- Front element: Circular Atrajatel (Reflector) / ND Filter ring -->
+  <circle cx="42" cy="40" r="15.5" fill="rgba(255,255,255,0.10)" stroke="#FFFFFF" stroke-width="3.8"/>
+  <circle cx="42" cy="40" r="9.5" stroke="#FFFFFF" stroke-width="2.2" opacity="0.8"/>
+  <!-- Glass / Reflector shine lines -->
+  <path d="M37 43L45 35M41 46L47 40" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round"/>
+  <!-- Side reflector grip loop/tab -->
+  <path d="M55 30L58.5 26.5" stroke="#FFFFFF" stroke-width="3.8" stroke-linecap="round"/>
+</svg>

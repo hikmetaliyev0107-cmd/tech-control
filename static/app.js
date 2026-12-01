@@ -28,8 +28,8 @@ const CATEGORY_ICONS = {
   'Batareya və adapterlər': '🔋',
   'Stabilizatorlar': '<img src="/static/icons/stabilizer.png?v=5" class="cat-svg-icon" alt="Stabilizator">',
   'Simsiz ötürücülər': '📡',
-  'Softbox və modifikatorlar': '☂️',
-  'İşıq aksesuarları': '🎛️'
+  'Softbox və modifikatorlar': '<img src="/static/icons/softbox.svg?v=6" class="cat-svg-icon" alt="Softbox">',
+  'İşıq aksesuarları': '<img src="/static/icons/lighting_acc.svg?v=6" class="cat-svg-icon" alt="İşıq aksesuarları">'
 };
 
 const CHEER_MESSAGES = [
