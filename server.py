@@ -708,13 +708,17 @@ def admin_create_items(req: CreateItemReq):
     try:
         c.execute("BEGIN IMMEDIATE")
         
-        # Determine starting index
-        c.execute("SELECT COUNT(*) FROM items WHERE category = ? AND name = ?", (req.category, req.name))
-        existing_count = c.fetchone()[0]
+        # Determine starting index cleanly without colliding after deletions
+        c.execute("SELECT COALESCE(MAX(unit_number), 0) FROM items WHERE category = ? AND name = ?", (req.category, req.name))
+        max_unit = c.fetchone()[0] or 0
         
-        for i in range(1, req.count + 1):
-            unit_num = existing_count + i
+        unit_num = max_unit
+        for _ in range(req.count):
+            unit_num += 1
             item_code = f"{req.code_prefix}-{unit_num:02d}"
+            while c.execute("SELECT 1 FROM items WHERE code = ?", (item_code,)).fetchone():
+                unit_num += 1
+                item_code = f"{req.code_prefix}-{unit_num:02d}"
             item_id = f"item_{uuid.uuid4().hex[:8]}"
             
             c.execute("""
@@ -799,14 +803,8 @@ def admin_delete_item(item_code: str, user_id: Optional[str] = None):
             if u:
                 user_name = u["name"]
 
-        # Clean from studio_gear if any
-        c.execute("DELETE FROM studio_gear WHERE gear_id = ?", (item["id"],))
-
         # Clean from damages if any
         c.execute("DELETE FROM damages WHERE item_code = ?", (item["code"],))
-
-        # Clean from kits if any
-        c.execute("DELETE FROM kit_items WHERE model_name = ?", (item["name"],))
 
         # Log to history
         c.execute("""
@@ -821,6 +819,12 @@ def admin_delete_item(item_code: str, user_id: Optional[str] = None):
 
         # Delete the item
         c.execute("DELETE FROM items WHERE id = ?", (item["id"],))
+
+        # Only clean from kit_items if no units of this model remain in inventory
+        c.execute("SELECT COUNT(*) FROM items WHERE category = ? AND name = ?", (item["category"], item["name"]))
+        remaining = c.fetchone()[0]
+        if remaining == 0:
+            c.execute("DELETE FROM kit_items WHERE category = ? AND model_name = ?", (item["category"], item["name"]))
         conn.commit()
         return {"success": True, "message": f"'{item['name']}' ({item['code']}) bazadan tamamilə silindi"}
     except HTTPException:
