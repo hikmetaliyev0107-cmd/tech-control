@@ -1106,6 +1106,13 @@ def export_backup(token: Optional[str] = None, x_auth_token: Optional[str] = Hea
 
 # ==================== APK DOWNLOAD & INSTALL PAGE ====================
 
+@app.get("/sw.js")
+def serve_sw():
+    response = FileResponse(os.path.join(STATIC_DIR, "sw.js"), media_type="application/javascript")
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    response.headers["Service-Worker-Allowed"] = "/"
+    return response
+
 @app.get("/download")
 def download_page():
     return FileResponse(os.path.join(STATIC_DIR, "download.html"))

@@ -21,6 +21,36 @@ let pendingReturnItem = null;
 let pendingTransferItem = null;
 let transferDefectBlob = null;
 let damageReportBlob = null;
+let deferredInstallPrompt = null;
+
+// Register Service Worker so Android/iOS treat Tech Control as an installable standalone mobile app
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  const btn = document.getElementById('splash-install-btn');
+  if (btn) btn.style.display = 'block';
+});
+
+async function promptInstallApp() {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const res = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    if (res && res.outcome === 'accepted') {
+      const btn = document.getElementById('splash-install-btn');
+      if (btn) btn.style.display = 'none';
+      showToast("Tech Control telefonunuza tətbiq kimi quraşdırıldı! 🎉", "success");
+    }
+  } else {
+    window.location.href = '/download';
+  }
+}
 
 const CATEGORY_ICONS = {
   'Kameralar': '📹',

@@ -4,8 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#08080c">
-  <title>Tech Control — Mobil Tətbiqi Yüklə (APK / iOS)</title>
-  <link rel="icon" type="image/png" href="/static/icon.png">
+  <title>Tech Control — Mobil Tətbiqi Yüklə (Android / iOS)</title>
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="icon" type="image/png" href="/static/icon-192.png">
   <style>
     :root {
       --bg: #08080c;
@@ -20,50 +22,80 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 24px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
     .container { width: 100%; max-width: 420px; text-align: center; }
-    .logo-box { width: 84px; height: 84px; border-radius: 24px; background: linear-gradient(135deg, #ff6b00, #ff8800); display: flex; align-items: center; justify-content: center; font-size: 42px; margin: 0 auto 16px; box-shadow: 0 10px 30px var(--orange-glow); }
+    .logo-img { width: 84px; height: 84px; border-radius: 22px; margin: 0 auto 16px; display: block; box-shadow: 0 10px 30px var(--orange-glow); }
     h1 { font-size: 28px; font-weight: 900; letter-spacing: -0.5px; margin-bottom: 6px; }
-    .subtitle { font-size: 14px; color: var(--muted); margin-bottom: 28px; }
+    .subtitle { font-size: 14px; color: var(--muted); margin-bottom: 24px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px; margin-bottom: 16px; text-align: left; }
     .card-title { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-    .card-desc { font-size: 13px; color: var(--muted); line-height: 1.5; margin-bottom: 16px; }
+    .card-desc { font-size: 13px; color: var(--muted); line-height: 1.5; margin-bottom: 14px; }
     .btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 14px; border-radius: 14px; font-size: 15px; font-weight: 800; text-decoration: none; border: none; cursor: pointer; transition: 0.2s; }
     .btn:active { transform: scale(0.98); }
     .btn-orange { background: linear-gradient(135deg, #ff6b00, #ff8533); color: white; box-shadow: 0 4px 20px var(--orange-glow); }
     .btn-outline { background: transparent; border: 1.5px solid var(--border); color: var(--text); }
     .step-list { list-style: none; font-size: 13px; color: var(--muted); line-height: 1.8; }
-    .step-list li { display: flex; gap: 8px; align-items: flex-start; }
+    .step-list li { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 4px; }
     .step-num { width: 20px; height: 20px; border-radius: 50%; background: var(--border); color: var(--text); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; flex-shrink: 0; margin-top: 2px; }
-    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; background: rgba(0, 230, 118, 0.15); color: var(--green); margin-bottom: 12px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; background: rgba(0, 230, 118, 0.15); color: var(--green); margin-bottom: 10px; }
     .back-link { display: inline-block; margin-top: 16px; color: var(--orange); font-size: 14px; font-weight: 700; text-decoration: none; }
   </style>
 </head>
 <body>
   <div class="container">
-    <div class="logo-box">📹</div>
+    <img src="/static/icon-192.png" class="logo-img" alt="Tech Control">
     <h1>TECH CONTROL</h1>
     <p class="subtitle">Peşəkar Avadanlıq və Çəkiliş İdarəetmə Sistemi</p>
 
-    <!-- ANDROID CARD -->
-    <div class="card">
-      <div class="card-title">🤖 Android üçün APK Quraşdır</div>
-      <span class="badge">Versiya 2.0 · Rəsmi Paket</span>
-      <p class="card-desc">Tətbiqi birbaşa telefonunuza quraşdırın. Heç bir brauzer zolağı görünmür, tam ekran native app kimi işləyir.</p>
-      <a href="/api/apk/techcontrol.apk" class="btn btn-orange">⬇️ Android APK Yüklə (.apk)</a>
+    <!-- RECOMMENDED: NATIVE PWA INSTALL -->
+    <div class="card" style="border-color: rgba(255, 107, 0, 0.45);">
+      <div class="card-title">📲 Mobil Tətbiq Kimi Quraşdır (Ən Yaxşı Üsul)</div>
+      <span class="badge">Android &amp; iPhone · Kamera + Qalereya Tam İşlək</span>
+      <p class="card-desc">
+        Tətbiqi Play Store / App Store gözləmədən birbaşa telefonun əsas ekranına proqram kimi quraşdırın. Brauzer zolağı olmur, kamera və qalereya tam işləyir, yenilənmələr avtomatik gəlir.
+      </p>
+      <button id="btn-install-pwa" class="btn btn-orange" onclick="triggerInstall()" style="margin-bottom: 12px;">
+        ⚡ İndi Tətbiq Kimi Quraşdır
+      </button>
+      <div id="install-manual-guide" style="font-size: 12px; color: var(--muted); line-height: 1.65; background: rgba(255,255,255,0.03); padding: 10px 12px; border-radius: 10px;">
+        <strong>Əgər avtomatik pəncərə açılmasa:</strong><br>
+        • <strong>Android (Chrome):</strong> Sağ üst küncdəki <strong>⋮ (3 nöqtə)</strong> → <strong>«Tətbiqi quraşdır»</strong> (və ya «Əsas ekrana əlavə et») seçin.<br>
+        • <strong>iPhone (Safari):</strong> Aşağıdakı <strong>Paylaş (□↑)</strong> düyməsinə basın → <strong>«Əsas Ekrana Əlavə Et»</strong> seçin.
+      </div>
     </div>
 
-    <!-- IOS CARD -->
+    <!-- ALTERNATIVE: ANDROID APK -->
     <div class="card">
-      <div class="card-title">🍏 iPhone (iOS) Quraşdırma</div>
-      <p class="card-desc">App Store gözləmədən, tək toxunuşla iPhone-da rəsmi proqram halına gətirin:</p>
-      <ul class="step-list">
-        <li><span class="step-num">1</span> <span>Safari brauzerində əsas linki açın.</span></li>
-        <li><span class="step-num">2</span> <span>Aşağıdakı <strong>Paylaş (Share)</strong> düyməsinə toxunun.</span></li>
-        <li><span class="step-num">3</span> <span><strong>«Ana Ekrana Əlavə Et» (Add to Home Screen)</strong> seçin.</span></li>
-      </ul>
-      <a href="/" class="btn btn-outline" style="margin-top: 14px;">🌐 Əsas Proqramı Aç</a>
+      <div class="card-title">🤖 Android APK Faylı (Alternativ)</div>
+      <p class="card-desc">Bəzi yeni Android telefonlarda Google Play Protect naməlum APK-nı bloklaya bilər — ona görə yuxarıdakı <strong>«İndi Tətbiq Kimi Quraşdır»</strong> üsulu daha sürətli və problemsizdir.</p>
+      <a href="/api/apk/techcontrol.apk" class="btn btn-outline">⬇️ Android APK Yüklə (.apk)</a>
     </div>
 
     <a href="/" class="back-link">← Birbaşa Tətbiqə Keç</a>
   </div>
+
+  <script>
+    let deferredPrompt = null;
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('btn-install-pwa').textContent = '📲 1 Toxunuşla Quraşdır (Hazırdır!)';
+    });
+    async function triggerInstall() {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        if (choice && choice.outcome === 'accepted') {
+          document.getElementById('btn-install-pwa').textContent = '✅ Tətbiq Quraşdırıldı!';
+        }
+      } else {
+        const g = document.getElementById('install-manual-guide');
+        g.style.border = '1px solid #ff6b00';
+        g.scrollIntoView({ behavior: 'smooth' });
+      }
+    }
+  </script>
 </body>
 </html>

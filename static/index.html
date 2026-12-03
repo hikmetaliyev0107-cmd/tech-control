@@ -9,9 +9,9 @@
   <meta name="theme-color" content="#08080c">
   <title>Tech Control — Avadanlıq İdarəetmə Sistemi</title>
   <link rel="manifest" href="/static/manifest.json">
-  <link rel="apple-touch-icon" href="/static/icon.png">
-  <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=6.0">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="icon" type="image/png" href="/static/icon-192.png">
+  <link rel="stylesheet" href="/static/style.css?v=6.1">
 </head>
 <body>
 
@@ -68,9 +68,12 @@
         <button class="sheet-btn outline" onclick="backToUserSelect()">⬅️ Başqa İstifadəçi Seç</button>
       </div>
 
-      <div style="margin-top: 18px;">
+      <div style="margin-top: 18px; display:flex; flex-direction:column; gap:8px; align-items:center;">
+        <button id="splash-install-btn" class="sheet-btn orange" onclick="promptInstallApp()" style="display:none; padding:10px 16px; font-size:13px;">
+          📲 Telefonuna Tətbiq Kimi Quraşdır
+        </button>
         <a href="/download" style="color: var(--orange); font-size: 13px; font-weight: 700; text-decoration: none;">
-          📱 Android APK Yüklə (.apk)
+          📲 Mobil Tətbiq Quraşdırma Bələdçisi (Android / iOS)
         </a>
       </div>
     </div>
@@ -581,6 +584,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=6.0"></script>
+  <script src="/static/app.js?v=6.1"></script>
 </body>
 </html>
