@@ -14,6 +14,8 @@ let STATE = {
 };
 
 let CURRENT_USER = null;
+let AUTH_TOKEN = null;
+let pendingLoginUser = null;
 let activeCatalogCat = 'all';
 let pendingReturnItem = null;
 let pendingTransferItem = null;
@@ -41,38 +43,136 @@ const CHEER_MESSAGES = [
   '🎯 Məsuliyyət təsdiqləndi!'
 ];
 
-// ==================== INITIALIZATION ====================
+// ==================== INITIALIZATION & AUTH HELPERS ====================
+
+function getAuthToken() {
+  return AUTH_TOKEN || localStorage.getItem('tc_token') || '';
+}
+
+async function apiFetch(url, options = {}) {
+  const headers = new Headers(options.headers || {});
+  const token = getAuthToken();
+  if (token) {
+    headers.set('X-Auth-Token', token);
+  }
+  const res = await fetch(url, { ...options, headers });
+  if (res.status === 401 && !url.startsWith('/api/auth/login')) {
+    // Session expired or missing
+    forceRelogin("Sessiya bitdi — zəhmət olmasa şifrənizlə daxil olun");
+  }
+  return res;
+}
+
+function forceRelogin(msg) {
+  localStorage.removeItem('tc_token');
+  localStorage.removeItem('tc_user');
+  AUTH_TOKEN = null;
+  CURRENT_USER = null;
+  closeAllSheets();
+  document.getElementById('main-app')?.classList.add('hidden');
+  showSplash();
+  if (msg) showToast(msg, "warn");
+}
+
+function compressImageFile(file, maxDim = 1280) {
+  return new Promise((resolve) => {
+    if (!file || !file.type || !file.type.startsWith('image/')) {
+      resolve(file);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        let w = img.width;
+        let h = img.height;
+        if (w <= maxDim && h <= maxDim && file.size < 600 * 1024) {
+          resolve(file);
+          return;
+        }
+        if (w > h && w > maxDim) {
+          h = Math.round(h * maxDim / w);
+          w = maxDim;
+        } else if (h > maxDim) {
+          w = Math.round(w * maxDim / h);
+          h = maxDim;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob((blob) => {
+          resolve(blob || file);
+        }, 'image/jpeg', 0.84);
+      };
+      img.onerror = () => resolve(file);
+      img.src = ev.target.result;
+    };
+    reader.onerror = () => resolve(file);
+    reader.readAsDataURL(file);
+  });
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
   // Load saved theme
   const savedTheme = localStorage.getItem('tc_theme') || 'dark';
   document.body.setAttribute('data-theme', savedTheme);
 
-  // Check saved user
+  // Load saved session token & user
+  AUTH_TOKEN = localStorage.getItem('tc_token');
   const savedUser = localStorage.getItem('tc_user');
-  if (savedUser) {
+  if (savedUser && AUTH_TOKEN) {
     try {
       CURRENT_USER = JSON.parse(savedUser);
-      enterMainApp();
-    } catch(e) {}
+    } catch(e) {
+      CURRENT_USER = null;
+    }
+  } else {
+    localStorage.removeItem('tc_user');
+    localStorage.removeItem('tc_token');
+    CURRENT_USER = null;
+    AUTH_TOKEN = null;
   }
 
   // Load backend state
   await fetchAppState();
 
-  if (!CURRENT_USER) {
-    showSplash();
+  if (CURRENT_USER && AUTH_TOKEN) {
+    // Verify token on server so cached legacy sessions cannot bypass password check
+    try {
+      const meRes = await fetch('/api/auth/me', { headers: { 'X-Auth-Token': AUTH_TOKEN } });
+      if (meRes.ok) {
+        const meData = await meRes.json();
+        CURRENT_USER = meData.user;
+        localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+        enterMainApp();
+      } else {
+        forceRelogin();
+      }
+    } catch (e) {
+      // Offline fallback if cached user exists
+      enterMainApp();
+    }
   } else {
-    // Re-verify user from server
-    const found = STATE.users.find(u => u.id === CURRENT_USER.id);
-    if (found) CURRENT_USER = found;
-    renderAllViews();
+    showSplash();
   }
 
-  // Auto-sync every 7 seconds
+  // Auto-sync every 7 seconds (also syncs CURRENT_USER role/avatar changes!)
   setInterval(async () => {
     await fetchAppState();
-    renderAllViews();
+    if (CURRENT_USER && STATE.users && STATE.users.length) {
+      const freshMe = STATE.users.find(u => u.id === CURRENT_USER.id);
+      if (freshMe) {
+        CURRENT_USER = freshMe;
+        localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+      }
+    }
+    if (CURRENT_USER) {
+      renderAllViews();
+    } else if (document.getElementById('splash')?.style.display !== 'none' && !pendingLoginUser) {
+      renderSplashUsersList();
+    }
   }, 7000);
 });
 
@@ -81,6 +181,13 @@ async function fetchAppState() {
     const res = await fetch('/api/state?t=' + Date.now());
     if (res.ok) {
       STATE = await res.json();
+      if (CURRENT_USER && STATE.users && STATE.users.length) {
+        const freshMe = STATE.users.find(u => u.id === CURRENT_USER.id);
+        if (freshMe) {
+          CURRENT_USER = freshMe;
+          localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+        }
+      }
     }
   } catch(err) {
     console.warn("Server offline/slow:", err);
@@ -98,44 +205,148 @@ function renderUserAvatar(avatar, size = 28) {
 }
 
 function getRoleBadgeClass(role) {
-  const r = (role || 'operator').toLowerCase()
-    .replace(/\s+/g, '-')
+  const r = (role || 'operator')
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .toLowerCase()
     .replace(/ə/g, 'e')
     .replace(/ı/g, 'i')
     .replace(/ş/g, 's')
-    .replace(/ç/g, 'c');
+    .replace(/ç/g, 'c')
+    .replace(/ğ/g, 'g')
+    .replace(/ö/g, 'o')
+    .replace(/ü/g, 'u')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, '-');
   return `role-${r}`;
+}
+
+function renderSplashUsersList() {
+  const container = document.getElementById('splash-users-container');
+  if (!container) return;
+  if (STATE.users && STATE.users.length) {
+    container.innerHTML = STATE.users.map(u => {
+      const lockBadge = u.has_password
+        ? '<span class="splash-lock-tag" title="Şifrəli hesab">🔒</span>'
+        : '<span class="splash-lock-tag" style="color:var(--orange); font-weight:700;" title="İlk dəfə şifrə qoyulmalıdır">🆕</span>';
+      return `
+        <div class="user-select-row" onclick="loginUser('${u.id}')">
+          <div class="u-avatar-badge">${renderUserAvatar(u.avatar, 30)}</div>
+          <div style="font-weight:700;">${u.name} ${lockBadge}</div>
+          <span class="u-role-pill ${getRoleBadgeClass(u.role)}">${u.role || 'OPERATOR'}</span>
+        </div>
+      `;
+    }).join('');
+  }
 }
 
 function showSplash() {
   const splash = document.getElementById('splash');
   splash.style.display = 'flex';
   splash.classList.remove('out');
-
-  const container = document.getElementById('splash-users-container');
-  if (STATE.users && STATE.users.length) {
-    container.innerHTML = STATE.users.map(u => `
-      <div class="user-select-row" onclick="loginUser('${u.id}')">
-        <div class="u-avatar-badge">${renderUserAvatar(u.avatar, 30)}</div>
-        <div>${u.name}</div>
-        <span class="u-role-pill ${getRoleBadgeClass(u.role)}">${u.role || 'OPERATOR'}</span>
-      </div>
-    `).join('');
-  }
+  backToUserSelect();
+  renderSplashUsersList();
 }
 
 function loginUser(userId) {
-  const user = (STATE.users && STATE.users.find(u => u.id === userId)) || { id: userId, name: 'İstifadəçi ' + userId, role: 'OPERATOR' };
-  CURRENT_USER = user;
-  localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+  const user = STATE.users && STATE.users.find(u => u.id === userId);
+  if (!user) {
+    showToast("İstifadəçi məlumatları yüklənir, gözləyin...", "warn");
+    return;
+  }
+  pendingLoginUser = user;
 
-  vibrate([40]);
-  const splash = document.getElementById('splash');
-  splash.classList.add('out');
-  setTimeout(() => {
-    splash.style.display = 'none';
-    enterMainApp();
-  }, 320);
+  document.getElementById('splash-select-step').classList.add('hidden');
+  document.getElementById('splash-auth-box').classList.remove('hidden');
+
+  document.getElementById('auth-user-ava').innerHTML = renderUserAvatar(user.avatar, 40);
+  document.getElementById('auth-user-name').textContent = user.name;
+  const roleEl = document.getElementById('auth-user-role');
+  roleEl.textContent = user.role || 'OPERATOR';
+  roleEl.className = 'u-role-pill ' + getRoleBadgeClass(user.role);
+
+  const pwInput = document.getElementById('auth-password-input');
+  const confirmWrap = document.getElementById('auth-confirm-wrap');
+  const confirmInput = document.getElementById('auth-password-confirm');
+  const promptDesc = document.getElementById('auth-prompt-desc');
+  const submitBtn = document.getElementById('auth-submit-btn');
+
+  pwInput.value = '';
+  pwInput.type = 'password';
+  confirmInput.value = '';
+
+  if (user.has_password) {
+    confirmWrap.classList.add('hidden');
+    promptDesc.textContent = '🔒 Hesabınıza daxil olmaq üçün şifrənizi yazın:';
+    submitBtn.textContent = '🔓 Daxil Ol';
+  } else {
+    confirmWrap.classList.remove('hidden');
+    promptDesc.textContent = '🛡️ İlk girişdir: özünüz üçün şifrə təyin edin ki, heç kim sizin adınızdan texnika götürə bilməsin:';
+    submitBtn.textContent = '✅ Şifrəni Qoy və Daxil Ol';
+  }
+
+  setTimeout(() => pwInput.focus(), 80);
+}
+
+function backToUserSelect() {
+  pendingLoginUser = null;
+  document.getElementById('splash-auth-box')?.classList.add('hidden');
+  document.getElementById('splash-select-step')?.classList.remove('hidden');
+}
+
+function togglePasswordVisibility(inputId) {
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+async function submitSplashAuth() {
+  if (!pendingLoginUser) return;
+  const pw = document.getElementById('auth-password-input').value.trim();
+  const confirmPw = document.getElementById('auth-password-confirm').value.trim();
+
+  if (pw.length < 4) {
+    showToast("Şifrə ən azı 4 simvol olmalıdır!", "warn");
+    return;
+  }
+
+  if (!pendingLoginUser.has_password && pw !== confirmPw) {
+    showToast("Şifrələr uyğun gəlmir, yenidən yoxlayın!", "error");
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: pendingLoginUser.id, password: pw })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Giriş alınmadı');
+
+    AUTH_TOKEN = data.token;
+    CURRENT_USER = data.user;
+    localStorage.setItem('tc_token', AUTH_TOKEN);
+    localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+
+    if (data.first_setup) {
+      showToast("Şifrəniz qorunma altına alındı! 🔒", "success");
+    }
+
+    await fetchAppState();
+    vibrate([40]);
+    const splash = document.getElementById('splash');
+    splash.classList.add('out');
+    setTimeout(() => {
+      splash.style.display = 'none';
+      pendingLoginUser = null;
+      enterMainApp();
+    }, 320);
+  } catch (err) {
+    vibrate([80, 40, 80]);
+    showToast(err.message, "error");
+  }
 }
 
 function enterMainApp() {
@@ -258,7 +469,7 @@ async function executeReturnAction() {
   closeAllSheets();
 
   try {
-    const res = await fetch('/api/action/return', {
+    const res = await apiFetch('/api/action/return', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -381,7 +592,7 @@ async function executeOneTouchGrab(itemCode) {
   vibrate([40, 20, 60]);
 
   try {
-    const res = await fetch('/api/action/checkout', {
+    const res = await apiFetch('/api/action/checkout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -486,14 +697,17 @@ function toggleTransferDefectBox() {
   box.classList.toggle('hidden');
 }
 
-function previewTransferDefectPhoto(e) {
-  const file = e.target.files[0];
+async function previewTransferDefectPhoto(e) {
+  const file = e.target.files && e.target.files[0];
   if (!file) return;
-  transferDefectBlob = file;
+  const compressed = await compressImageFile(file, 1280);
+  transferDefectBlob = compressed;
   const img = document.getElementById('transfer-defect-img');
-  img.src = URL.createObjectURL(file);
+  img.src = URL.createObjectURL(compressed);
   img.style.display = 'block';
   document.getElementById('transfer-defect-ph').style.display = 'none';
+  e.target.value = '';
+  showToast("📷 Zədə şəkli əlavə edildi", "success");
 }
 
 async function executeCleanTransfer() {
@@ -519,8 +733,9 @@ async function executeHandoverRequest(isClean) {
     if (transferDefectBlob) {
       const fd = new FormData();
       fd.append("file", transferDefectBlob, "defect.jpg");
-      const upRes = await fetch("/api/upload-photo", { method: "POST", body: fd });
+      const upRes = await apiFetch("/api/upload-photo", { method: "POST", body: fd });
       const upData = await upRes.json();
+      if (!upRes.ok) throw new Error(upData.detail || 'Zədə şəkli yüklənmədi');
       photoUrl = upData.url;
     }
   }
@@ -529,7 +744,7 @@ async function executeHandoverRequest(isClean) {
   closeAllSheets();
 
   try {
-    const res = await fetch('/api/action/handover', {
+    const res = await apiFetch('/api/action/handover', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -618,7 +833,7 @@ async function executeKitCheckout(kitId) {
   vibrate([50, 30, 80]);
 
   try {
-    const res = await fetch('/api/action/kit/checkout', {
+    const res = await apiFetch('/api/action/kit/checkout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -700,7 +915,7 @@ async function executeResolveDamage(damageId) {
   vibrate([50]);
 
   try {
-    const res = await fetch('/api/action/resolve-damage', {
+    const res = await apiFetch('/api/action/resolve-damage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -736,14 +951,17 @@ function openReportDamageSheet() {
   openSheet('sheet-damage-report');
 }
 
-function previewDamagePhoto(e) {
-  const file = e.target.files[0];
+async function previewDamagePhoto(e) {
+  const file = e.target.files && e.target.files[0];
   if (!file) return;
-  damageReportBlob = file;
+  const compressed = await compressImageFile(file, 1280);
+  damageReportBlob = compressed;
   const img = document.getElementById('dmg-report-img');
-  img.src = URL.createObjectURL(file);
+  img.src = URL.createObjectURL(compressed);
   img.style.display = 'block';
   document.getElementById('dmg-report-ph').style.display = 'none';
+  e.target.value = '';
+  showToast("📷 Zədə şəkli seçildi", "success");
 }
 
 async function submitDamageReport() {
@@ -769,7 +987,7 @@ async function submitDamageReport() {
   closeAllSheets();
 
   try {
-    const res = await fetch('/api/action/report-damage', {
+    const res = await apiFetch('/api/action/report-damage', {
       method: 'POST',
       body: fd
     });
@@ -904,7 +1122,7 @@ async function saveNewKit() {
   closeAllSheets();
 
   try {
-    const res = await fetch('/api/kits/create', {
+    const res = await apiFetch('/api/kits/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -947,7 +1165,7 @@ async function saveNewGear() {
   closeAllSheets();
 
   try {
-    const res = await fetch('/api/items/create', {
+    const res = await apiFetch('/api/items/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -972,7 +1190,8 @@ async function saveNewGear() {
 }
 
 function exportDatabaseBackup() {
-  window.open('/api/backup', '_blank');
+  const token = getAuthToken();
+  window.open('/api/backup?token=' + encodeURIComponent(token), '_blank');
   showToast("Baza nüsxəsi yüklənir...", "success");
 }
 
@@ -986,12 +1205,32 @@ const AVATAR_PRESETS = [
   '👔', '🎩', '🎨', '💼', '💻', '🔮'
 ];
 
+function getRoleOptionsList(includeAdmin) {
+  const roles = [
+    { val: 'OPERATOR', label: '📹 OPERATOR' },
+    { val: 'İŞIQ RƏSSAMI', label: '💡 İŞIQ RƏSSAMI' },
+    { val: 'TEXNİK', label: '🛠️ TEXNİK' },
+    { val: 'REJİSSOR', label: '🎬 REJİSSOR' },
+    { val: 'VIEWER', label: '👁️ VIEWER' }
+  ];
+  if (includeAdmin) {
+    roles.splice(4, 0, { val: 'ADMIN', label: '👑 ADMIN' });
+  }
+  return roles;
+}
+
 function openProfileSheet() {
   if (!CURRENT_USER) return;
   selectedProfileAvatar = CURRENT_USER.avatar || '👑';
   document.getElementById('prof-ava-lg').innerHTML = renderUserAvatar(selectedProfileAvatar, 64);
   document.getElementById('prof-name-input').value = CURRENT_USER.name || '';
-  document.getElementById('prof-role-select').value = CURRENT_USER.role || 'OPERATOR';
+
+  // Restrict ADMIN option ONLY to existing ADMIN users
+  const isAdmin = CURRENT_USER.role === 'ADMIN';
+  const roleSelect = document.getElementById('prof-role-select');
+  const availableRoles = getRoleOptionsList(isAdmin);
+  roleSelect.innerHTML = availableRoles.map(r => `<option value="${r.val}">${r.label}</option>`).join('');
+  roleSelect.value = CURRENT_USER.role || 'OPERATOR';
 
   // Render emoji picker presets
   const grid = document.getElementById('avatar-emoji-grid');
@@ -1003,17 +1242,66 @@ function openProfileSheet() {
     `).join('');
   }
 
-  // Hide picker box by default
+  // Hide picker & password boxes by default
   const pickerBox = document.getElementById('avatar-picker-box');
   if (pickerBox) pickerBox.style.display = 'none';
+
+  const pwBox = document.getElementById('profile-password-box');
+  if (pwBox) pwBox.classList.add('hidden');
+  const oldPwInp = document.getElementById('prof-old-pass');
+  if (oldPwInp) {
+    oldPwInp.value = '';
+    oldPwInp.style.display = CURRENT_USER.has_password ? 'block' : 'none';
+  }
+  const newPwInp = document.getElementById('prof-new-pass');
+  if (newPwInp) newPwInp.value = '';
 
   // Toggle admin batch edit button
   const adminBtn = document.getElementById('btn-admin-edit-all');
   if (adminBtn) {
-    adminBtn.style.display = (CURRENT_USER.role === 'ADMIN') ? 'block' : 'none';
+    adminBtn.style.display = isAdmin ? 'block' : 'none';
   }
 
   openSheet('sheet-profile');
+}
+
+function toggleProfilePasswordBox() {
+  const pwBox = document.getElementById('profile-password-box');
+  if (pwBox) pwBox.classList.toggle('hidden');
+}
+
+async function changeOwnPassword() {
+  if (!CURRENT_USER) return;
+  const oldPw = document.getElementById('prof-old-pass')?.value.trim() || '';
+  const newPw = document.getElementById('prof-new-pass')?.value.trim() || '';
+
+  if (newPw.length < 4) {
+    showToast("Yeni şifrə ən azı 4 simvol olmalıdır!", "warn");
+    return;
+  }
+
+  try {
+    const res = await apiFetch('/api/auth/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        current_password: oldPw,
+        new_password: newPw
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Şifrə dəyişdirilə bilmədi');
+
+    CURRENT_USER.has_password = true;
+    localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+    document.getElementById('profile-password-box').classList.add('hidden');
+    document.getElementById('prof-old-pass').value = '';
+    document.getElementById('prof-new-pass').value = '';
+    showToast(data.message || "Şifrəniz yeniləndi! 🔒", "success");
+    await fetchAppState();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 }
 
 function toggleAvatarPicker() {
@@ -1035,12 +1323,13 @@ async function handleAvatarFileUpload(event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
 
-  const formData = new FormData();
-  formData.append('photo', file);
-
-  showToast("Şəkil yüklənir...", "success");
+  showToast("Şəkil hazırlanır və yüklənir...", "success");
   try {
-    const res = await fetch('/api/upload-photo', {
+    const compressed = await compressImageFile(file, 512);
+    const formData = new FormData();
+    formData.append('file', compressed, 'avatar.jpg');
+
+    const res = await apiFetch('/api/upload-photo', {
       method: 'POST',
       body: formData
     });
@@ -1049,9 +1338,11 @@ async function handleAvatarFileUpload(event) {
 
     selectedProfileAvatar = data.url;
     document.getElementById('prof-ava-lg').innerHTML = renderUserAvatar(selectedProfileAvatar, 64);
-    showToast("Şəkil uğurla seçildi!", "success");
+    showToast("Şəkil uğurla seçildi! İndi Yadda Saxla basın", "success");
   } catch (err) {
     showToast("Şəkil yüklənmədi: " + err.message, "error");
+  } finally {
+    event.target.value = '';
   }
 }
 
@@ -1065,10 +1356,15 @@ async function savePersonalProfile() {
     return;
   }
 
+  if (roleVal === 'ADMIN' && CURRENT_USER.role !== 'ADMIN') {
+    showToast("ADMIN rolunu yalnız mövcud Admin təyin edə bilər!", "error");
+    return;
+  }
+
   const avatarVal = selectedProfileAvatar || CURRENT_USER.avatar || '👤';
 
   try {
-    const res = await fetch('/api/users/update', {
+    const res = await apiFetch('/api/users/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1098,36 +1394,69 @@ async function savePersonalProfile() {
   }
 }
 
-function switchUserAccount() {
+async function switchUserAccount() {
+  const token = getAuthToken();
+  if (token) {
+    fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Auth-Token': token } }).catch(() => {});
+  }
   closeAllSheets();
+  localStorage.removeItem('tc_token');
   localStorage.removeItem('tc_user');
+  AUTH_TOKEN = null;
   CURRENT_USER = null;
   document.getElementById('main-app').classList.add('hidden');
+  await fetchAppState();
   showSplash();
 }
 
 function openEditUsersModal() {
+  if (CURRENT_USER?.role !== 'ADMIN') {
+    showToast("Bu bölməyə yalnız Admin daxil ola bilər!", "error");
+    return;
+  }
   closeAllSheets();
   const container = document.getElementById('edit-users-list-container');
-  const roles = [
-    { val: 'OPERATOR', label: '📹 OPERATOR' },
-    { val: 'İŞIQ RƏSSAMI', label: '💡 İŞIQ RƏSSAMI' },
-    { val: 'TEXNİK', label: '🛠️ TEXNİK' },
-    { val: 'REJİSSOR', label: '🎬 REJİSSOR' },
-    { val: 'ADMIN', label: '👑 ADMIN' },
-    { val: 'VIEWER', label: '👁️ VIEWER' }
-  ];
+  const roles = getRoleOptionsList(true);
 
-  container.innerHTML = (STATE.users || []).map(u => `
-    <div style="background:var(--bg-card); border-radius:12px; padding:10px; display:flex; gap:8px; align-items:center;">
-      <span style="font-size:20px; width:28px; text-align:center;">${renderUserAvatar(u.avatar, 24)}</span>
-      <input type="text" id="edit-user-name-${u.id}" class="search-input" value="${u.name}" style="flex:1; padding:8px 10px;">
-      <select id="edit-user-role-${u.id}" style="padding:8px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:8px; color:white; font-size:12px; outline:none;">
-        ${roles.map(r => `<option value="${r.val}" ${u.role === r.val ? 'selected' : ''}>${r.label}</option>`).join('')}
-      </select>
-    </div>
-  `).join('');
+  container.innerHTML = (STATE.users || []).map(u => {
+    const lockIcon = u.has_password ? '🔒' : '🆕';
+    const resetBtn = (u.id !== CURRENT_USER.id && u.has_password)
+      ? `<button type="button" title="Şifrəni sıfırla" onclick="adminResetUserPassword('${u.id}', '${u.name.replace(/'/g, "\\'")}')" style="padding:6px 8px; background:rgba(255,107,0,0.15); border:1px solid rgba(255,107,0,0.4); color:var(--orange); border-radius:8px; font-size:11px; font-weight:800; cursor:pointer;">🔑</button>`
+      : '';
+    return `
+      <div style="background:var(--bg-card); border-radius:12px; padding:10px; display:flex; gap:6px; align-items:center;">
+        <span style="font-size:20px; width:28px; text-align:center;">${renderUserAvatar(u.avatar, 24)}</span>
+        <span style="font-size:12px;" title="${u.has_password ? 'Şifrəli' : 'Şifrə təyin edilməyib'}">${lockIcon}</span>
+        <input type="text" id="edit-user-name-${u.id}" class="search-input" value="${u.name}" style="flex:1; min-width:80px; padding:8px 8px; font-size:13px;">
+        <select id="edit-user-role-${u.id}" style="padding:8px 6px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:8px; color:white; font-size:11px; outline:none;">
+          ${roles.map(r => `<option value="${r.val}" ${u.role === r.val ? 'selected' : ''}>${r.label}</option>`).join('')}
+        </select>
+        ${resetBtn}
+      </div>
+    `;
+  }).join('');
   openSheet('sheet-edit-users');
+}
+
+async function adminResetUserPassword(targetUserId, userName) {
+  const ok = window.confirm(`${userName} üçün şifrəni sıfırlamaq istəyirsiniz?\nNövbəti girişdə özü yeni şifrə təyin edəcək.`);
+  if (!ok) return;
+
+  try {
+    const res = await apiFetch('/api/auth/admin-reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target_user_id: targetUserId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta baş verdi');
+
+    showToast(data.message, "success");
+    await fetchAppState();
+    openEditUsersModal();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 }
 
 async function saveUpdatedUsers() {
@@ -1144,19 +1473,20 @@ async function saveUpdatedUsers() {
   closeAllSheets();
 
   try {
-    const res = await fetch('/api/users/update', {
+    const res = await apiFetch('/api/users/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ users: updated })
     });
-    if (!res.ok) throw new Error('Yeniləmək olmadı');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Yeniləmək olmadı');
 
     showToast("İstifadəçi məlumatları yeniləndi", "success");
-    if (CURRENT_USER) {
-      CURRENT_USER = updated.find(u => u.id === CURRENT_USER.id) || CURRENT_USER;
+    await fetchAppState();
+    if (CURRENT_USER && STATE.users) {
+      CURRENT_USER = STATE.users.find(u => u.id === CURRENT_USER.id) || CURRENT_USER;
       localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
     }
-    await fetchAppState();
     updateUserHeader();
     renderAllViews();
   } catch(err) {
@@ -1327,6 +1657,12 @@ function openGearDetails(itemCode) {
     actionsContainer.innerHTML = btns;
   }
 
+  // Hide delete button unless Admin
+  const adminActions = document.getElementById('gd-admin-actions');
+  if (adminActions) {
+    adminActions.style.display = (CURRENT_USER?.role === 'ADMIN') ? 'flex' : 'none';
+  }
+
   openSheet('sheet-gear-detail');
 }
 
@@ -1344,7 +1680,7 @@ async function deleteGearItem(itemCode) {
 
   try {
     const userId = CURRENT_USER?.id || '';
-    const res = await fetch(`/api/items/delete/${encodeURIComponent(itemCode)}?user_id=${encodeURIComponent(userId)}`, {
+    const res = await apiFetch(`/api/items/delete/${encodeURIComponent(itemCode)}?user_id=${encodeURIComponent(userId)}`, {
       method: 'POST'
     });
     const data = await res.json();

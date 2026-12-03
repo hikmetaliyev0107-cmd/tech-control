@@ -315,7 +315,19 @@ body {
   font-weight: 700;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+}
+
+.header-role .u-role-pill {
+  margin-left: 0;
+  font-size: 9px;
+  padding: 1px 6px;
+}
+
+.splash-lock-tag {
+  font-size: 11px;
+  opacity: 0.85;
+  margin-left: 4px;
 }
 
 .header-actions {

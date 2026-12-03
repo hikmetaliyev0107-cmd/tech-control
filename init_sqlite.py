@@ -31,6 +31,13 @@ def create_schema(conn):
         role TEXT NOT NULL DEFAULT 'OPERATOR',
         phone TEXT DEFAULT '',
         avatar TEXT DEFAULT '🎬',
+        password_hash TEXT DEFAULT '',
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+        token TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
         created_at TEXT NOT NULL
     );
 

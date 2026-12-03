@@ -11,7 +11,7 @@
   <link rel="manifest" href="/static/manifest.json">
   <link rel="apple-touch-icon" href="/static/icon.png">
   <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=5.2">
+  <link rel="stylesheet" href="/static/style.css?v=6.0">
 </head>
 <body>
 
@@ -31,57 +31,41 @@
       <h1 class="splash-title">TECH CONTROL</h1>
       <p class="splash-subtitle">Peşəkar Avadanlıq və Çəkiliş İdarəetmə Sistemi</p>
       
-      <div style="font-size: 13px; font-weight: 700; color: var(--text-muted); margin-bottom: 12px; text-align: left;">
-        Daxil olmaq üçün adınızı seçin:
+      <div id="splash-select-step">
+        <div style="font-size: 13px; font-weight: 700; color: var(--text-muted); margin-bottom: 12px; text-align: left;">
+          Daxil olmaq üçün adınızı seçin:
+        </div>
+        
+        <div id="splash-users-container" class="splash-users-list">
+          <div style="padding: 24px; color: var(--text-muted); font-size: 13px;">⏳ İstifadəçilər yüklənir...</div>
+        </div>
       </div>
-      
-      <div id="splash-users-container" class="splash-users-list">
-        <!-- Pre-rendered fallbacks so it loads in 0 milliseconds -->
-        <div class="user-select-row" onclick="loginUser('u1')">
-          <div class="u-avatar-badge">👑</div>
-          <div>Azər Tahirli</div>
-          <span class="u-role-pill role-admin">ADMIN</span>
+
+      <!-- PASSWORD / FIRST-TIME SETUP STEP -->
+      <div id="splash-auth-box" class="hidden" style="text-align: left; margin-top: 8px;">
+        <div style="display:flex; align-items:center; gap:12px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:14px; padding:12px; margin-bottom:14px;">
+          <div id="auth-user-ava" class="u-avatar-badge" style="width:42px; height:42px; font-size:22px;">👤</div>
+          <div style="flex:1; min-width:0;">
+            <div id="auth-user-name" style="font-weight:900; font-size:15px;">Ad</div>
+            <span id="auth-user-role" class="u-role-pill role-operator" style="margin-left:0; display:inline-block; margin-top:3px;">OPERATOR</span>
+          </div>
         </div>
-        <div class="user-select-row" onclick="loginUser('u2')">
-          <div class="u-avatar-badge">📹</div>
-          <div>Vüsal Azimov</div>
-          <span class="u-role-pill role-operator">OPERATOR</span>
+
+        <div id="auth-prompt-desc" style="font-size:12px; color:var(--text-secondary); margin-bottom:10px; line-height:1.45; font-weight:600;">
+          🔒 Daxil olmaq üçün şifrənizi yazın:
         </div>
-        <div class="user-select-row" onclick="loginUser('u3')">
-          <div class="u-avatar-badge">🎥</div>
-          <div>Vasif Baba</div>
-          <span class="u-role-pill role-operator">OPERATOR</span>
+
+        <div style="position:relative; margin-bottom:10px;">
+          <input type="password" id="auth-password-input" class="search-input" placeholder="Şifrə (ən azı 4 simvol)" style="padding-right:42px;" onkeydown="if(event.key==='Enter') submitSplashAuth()">
+          <button type="button" onclick="togglePasswordVisibility('auth-password-input')" style="position:absolute; right:10px; top:50%; transform:translateY(-50%); background:none; border:none; color:var(--text-muted); font-size:16px; cursor:pointer;">👁️</button>
         </div>
-        <div class="user-select-row" onclick="loginUser('u4')">
-          <div class="u-avatar-badge">🎞️</div>
-          <div>İlkin Kazımov</div>
-          <span class="u-role-pill role-operator">OPERATOR</span>
+
+        <div id="auth-confirm-wrap" class="hidden" style="margin-bottom:10px;">
+          <input type="password" id="auth-password-confirm" class="search-input" placeholder="Şifrəni təkrar yazın" onkeydown="if(event.key==='Enter') submitSplashAuth()">
         </div>
-        <div class="user-select-row" onclick="loginUser('u5')">
-          <div class="u-avatar-badge">📸</div>
-          <div>Məhəmməd Əliyev</div>
-          <span class="u-role-pill role-operator">OPERATOR</span>
-        </div>
-        <div class="user-select-row" onclick="loginUser('u6')">
-          <div class="u-avatar-badge">💡</div>
-          <div>Məhəmməd Yusifli</div>
-          <span class="u-role-pill role-operator">OPERATOR</span>
-        </div>
-        <div class="user-select-row" onclick="loginUser('u7')">
-          <div class="u-avatar-badge">🎙️</div>
-          <div>Hüseyn Dadaşov</div>
-          <span class="u-role-pill role-operator">OPERATOR</span>
-        </div>
-        <div class="user-select-row" onclick="loginUser('u8')">
-          <div class="u-avatar-badge">🎯</div>
-          <div>Hikmət Əliyev</div>
-          <span class="u-role-pill role-operator">OPERATOR</span>
-        </div>
-        <div class="user-select-row" onclick="loginUser('u9')">
-          <div class="u-avatar-badge">📱</div>
-          <div>Şükür Dadaşov</div>
-          <span class="u-role-pill role-operator">OPERATOR</span>
-        </div>
+
+        <button id="auth-submit-btn" class="sheet-btn orange" onclick="submitSplashAuth()" style="margin-bottom:8px;">🔓 Daxil Ol</button>
+        <button class="sheet-btn outline" onclick="backToUserSelect()">⬅️ Başqa İstifadəçi Seç</button>
       </div>
 
       <div style="margin-top: 18px;">
@@ -320,10 +304,15 @@
 
       <!-- Defect section inside transfer -->
       <div id="transfer-defect-box" class="hidden" style="margin-top: 12px; border-top: 1px solid var(--border-color); padding-top: 12px;">
-        <input type="file" id="transfer-defect-file" accept="image/*" capture="environment" style="display:none;" onchange="previewTransferDefectPhoto(event)">
+        <input type="file" id="transfer-defect-camera" accept="image/*" capture="environment" style="display:none;" onchange="previewTransferDefectPhoto(event)">
+        <input type="file" id="transfer-defect-file" accept="image/*" style="display:none;" onchange="previewTransferDefectPhoto(event)">
         <div onclick="document.getElementById('transfer-defect-file').click()" style="width:100%; height:110px; background:var(--bg-card); border:2px dashed var(--border-color); border-radius:12px; display:flex; align-items:center; justify-content:center; cursor:pointer; overflow:hidden; position:relative; margin-bottom:8px;">
-          <span id="transfer-defect-ph" style="font-size:13px; color:var(--text-muted);">📸 Zədə Şəklini Çək</span>
+          <span id="transfer-defect-ph" style="font-size:13px; color:var(--text-muted);">🖼️ Zədə şəkli əlavə et</span>
           <img id="transfer-defect-img" src="" style="width:100%; height:100%; object-fit:cover; display:none;">
+        </div>
+        <div style="display:flex; gap:8px; margin-bottom:8px;">
+          <button type="button" class="btn-upload-avatar" style="flex:1; padding:8px; font-size:12px;" onclick="document.getElementById('transfer-defect-camera').click()">📷 Şəkil Çək</button>
+          <button type="button" class="btn-upload-avatar" style="flex:1; padding:8px; font-size:12px;" onclick="document.getElementById('transfer-defect-file').click()">🖼️ Qalereyadan Seç</button>
         </div>
         <input type="text" id="transfer-defect-desc" class="search-input" style="padding:10px 14px; margin-bottom:8px;" placeholder="Zədə haqqında qeyd (ekranda cızıq var və s.)...">
         <button class="sheet-btn red" onclick="executeDefectTransfer()">⚠️ Zədəli Təhvil Aldım (Məsuliyyət Əvvəlki Sahibdə Qalsın)</button>
@@ -354,11 +343,16 @@
       </div>
 
       <div style="margin-bottom: 10px;">
-        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Zədənin Şəkli (Kamera)</label>
-        <input type="file" id="dmg-report-file" accept="image/*" capture="environment" style="display:none;" onchange="previewDamagePhoto(event)">
-        <div onclick="document.getElementById('dmg-report-file').click()" style="width:100%; height:110px; background:var(--bg-card); border:2px dashed var(--border-color); border-radius:12px; display:flex; align-items:center; justify-content:center; cursor:pointer; overflow:hidden; position:relative;">
-          <span id="dmg-report-ph" style="font-size:13px; color:var(--text-muted);">📸 Şəkil Çək</span>
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Zədənin Şəkli (Kamera və ya Qalereya)</label>
+        <input type="file" id="dmg-report-camera" accept="image/*" capture="environment" style="display:none;" onchange="previewDamagePhoto(event)">
+        <input type="file" id="dmg-report-file" accept="image/*" style="display:none;" onchange="previewDamagePhoto(event)">
+        <div onclick="document.getElementById('dmg-report-file').click()" style="width:100%; height:110px; background:var(--bg-card); border:2px dashed var(--border-color); border-radius:12px; display:flex; align-items:center; justify-content:center; cursor:pointer; overflow:hidden; position:relative; margin-bottom:8px;">
+          <span id="dmg-report-ph" style="font-size:13px; color:var(--text-muted);">🖼️ Şəkil əlavə etmək üçün aşağıdan seçin</span>
           <img id="dmg-report-img" src="" style="width:100%; height:100%; object-fit:cover; display:none;">
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn-upload-avatar" style="flex:1; padding:8px; font-size:12px;" onclick="document.getElementById('dmg-report-camera').click()">📷 Şəkil Çək</button>
+          <button type="button" class="btn-upload-avatar" style="flex:1; padding:8px; font-size:12px;" onclick="document.getElementById('dmg-report-file').click()">🖼️ Qalereyadan Seç</button>
         </div>
       </div>
 
@@ -528,17 +522,23 @@
         </div>
         <div class="avatar-emoji-grid" id="avatar-emoji-grid"></div>
 
-        <div style="margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-color); display: flex; align-items: center; justify-content: space-between;">
+        <div style="margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: 8px;">
           <span style="font-size: 11px; font-weight: 700; color: var(--text-secondary);">Və ya şəxsi şəkil yüklə:</span>
-          <label class="btn-upload-avatar">
-            📁 Şəkil Seç
-            <input type="file" id="avatar-file-input" accept="image/*" style="display:none;" onchange="handleAvatarFileUpload(event)">
-          </label>
+          <div style="display:flex; gap:8px;">
+            <label class="btn-upload-avatar" style="flex:1; text-align:center;">
+              📷 Şəkil Çək
+              <input type="file" id="avatar-camera-input" accept="image/*" capture="user" style="display:none;" onchange="handleAvatarFileUpload(event)">
+            </label>
+            <label class="btn-upload-avatar" style="flex:1; text-align:center;">
+              🖼️ Qalereya
+              <input type="file" id="avatar-file-input" accept="image/*" style="display:none;" onchange="handleAvatarFileUpload(event)">
+            </label>
+          </div>
         </div>
       </div>
 
       <!-- USER EDIT FORM -->
-      <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;">
+      <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px;">
         <div>
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Ad və Soyad:</label>
           <input type="text" id="prof-name-input" class="search-input" style="width: 100%; margin-top: 4px; padding: 10px 12px; font-weight: 700;">
@@ -547,18 +547,22 @@
         <div>
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">İşçi Rolu (Vəzifə):</label>
           <select id="prof-role-select" class="role-select-box" style="width: 100%; margin-top: 4px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 10px; color: white; font-size: 13px; font-weight: 700; outline: none;">
-            <option value="OPERATOR">📹 OPERATOR</option>
-            <option value="İŞIQ RƏSSAMI">💡 İŞIQ RƏSSAMI</option>
-            <option value="TEXNİK">🛠️ TEXNİK</option>
-            <option value="REJİSSOR">🎬 REJİSSOR</option>
-            <option value="ADMIN">👑 ADMIN</option>
-            <option value="VIEWER">👁️ VIEWER</option>
+            <!-- Populated dynamically based on permissions -->
           </select>
         </div>
       </div>
 
+      <!-- PASSWORD CHANGE BOX -->
+      <div id="profile-password-box" class="hidden" style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px; margin-bottom: 12px;">
+        <div style="font-size: 12px; font-weight: 800; color: var(--orange); margin-bottom: 8px;">🔒 Şifrəni Yenilə / Təyin Et</div>
+        <input type="password" id="prof-old-pass" class="search-input" placeholder="Hazırkı şifrəniz" style="margin-bottom: 8px; padding: 9px 12px;">
+        <input type="password" id="prof-new-pass" class="search-input" placeholder="Yeni şifrə (ən azı 4 simvol)" style="margin-bottom: 8px; padding: 9px 12px;">
+        <button class="sheet-btn orange" style="padding: 9px; font-size: 13px;" onclick="changeOwnPassword()">💾 Yeni Şifrəni Yadda Saxla</button>
+      </div>
+
       <div style="display:flex; flex-direction:column; gap:8px;">
         <button class="sheet-btn orange" onclick="savePersonalProfile()">💾 Məlumatları Yadda Saxla</button>
+        <button class="sheet-btn outline" onclick="toggleProfilePasswordBox()">🔒 Şifrəni Dəyiş / Təyin Et</button>
         <button class="sheet-btn outline" onclick="switchUserAccount()">👤 Hesabdan Çıx / İstifadəçi Dəyiş</button>
         <button id="btn-admin-edit-all" class="sheet-btn outline" onclick="openEditUsersModal()" style="display:none;">⚙️ Bütün İşçiləri İdarə Et (Admin)</button>
         <button class="sheet-btn outline" onclick="closeAllSheets()">Bağla</button>
@@ -577,6 +581,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=5.2"></script>
+  <script src="/static/app.js?v=6.0"></script>
 </body>
 </html>

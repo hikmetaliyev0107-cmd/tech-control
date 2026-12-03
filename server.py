@@ -8,9 +8,11 @@ import sqlite3
 import json
 import uuid
 import shutil
+import hashlib
+import secrets
 from datetime import datetime
 from typing import Optional, List, Dict, Any
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Request
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Request, Header
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -48,6 +50,76 @@ def get_db():
     conn.execute("PRAGMA journal_mode = WAL;")
     conn.execute("PRAGMA synchronous = NORMAL;")
     return conn
+
+def init_migrations():
+    """Safely ensure auth columns & sessions table exist on existing databases."""
+    if not os.path.exists(DB_PATH):
+        return
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        cols = [r[1] for r in c.execute("PRAGMA table_info(users)").fetchall()]
+        if "password_hash" not in cols:
+            c.execute("ALTER TABLE users ADD COLUMN password_hash TEXT DEFAULT ''")
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS sessions (
+                token TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        conn.commit()
+    finally:
+        conn.close()
+
+init_migrations()
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return f"{salt}${dk}"
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    if not stored_hash or "$" not in stored_hash:
+        return False
+    try:
+        salt, dk_hex = stored_hash.split("$", 1)
+        computed = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+        return secrets.compare_digest(computed, dk_hex)
+    except Exception:
+        return False
+
+def sanitize_user(u_dict: Dict[str, Any]) -> Dict[str, Any]:
+    """Never leak password_hash to API responses; expose has_password flag instead."""
+    pw = u_dict.pop("password_hash", "") or ""
+    u_dict["has_password"] = bool(pw)
+    return u_dict
+
+def resolve_session_user(token: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not token:
+        return None
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        row = c.execute("""
+            SELECT u.* FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token = ?
+        """, (token,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+def get_authenticated_user(x_auth_token: Optional[str] = Header(None)) -> Dict[str, Any]:
+    user = resolve_session_user(x_auth_token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Sessiya tapılmadı — zəhmət olmasa şifrə ilə daxil olun")
+    return user
+
+def require_admin_user(auth_user: Dict[str, Any] = Depends(get_authenticated_user)) -> Dict[str, Any]:
+    if auth_user.get("role") != "ADMIN":
+        raise HTTPException(status_code=403, detail="Bu əməliyyat üçün yalnız ADMIN icazəsi tələb olunur")
+    return auth_user
 
 # Pydantic Schemas
 class CheckoutReq(BaseModel):
@@ -112,6 +184,129 @@ class UpdateItemStatusReq(BaseModel):
 class UpdateUsersReq(BaseModel):
     users: List[Dict[str, Any]]
 
+class LoginReq(BaseModel):
+    user_id: str
+    password: str
+
+class ChangePasswordReq(BaseModel):
+    current_password: Optional[str] = ""
+    new_password: str
+
+class AdminResetPasswordReq(BaseModel):
+    target_user_id: str
+
+# ==================== AUTHENTICATION API ====================
+
+@app.post("/api/auth/login")
+def auth_login(req: LoginReq):
+    pw = (req.password or "").strip()
+    if len(pw) < 4:
+        raise HTTPException(status_code=400, detail="Şifrə ən azı 4 simvol olmalıdır")
+
+    conn = get_db()
+    c = conn.cursor()
+    now = datetime.now().isoformat()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("SELECT * FROM users WHERE id = ?", (req.user_id,))
+        row = c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="İstifadəçi tapılmadı")
+
+        user = dict(row)
+        stored_hash = user.get("password_hash") or ""
+        first_setup = False
+
+        if not stored_hash:
+            # First-time setup: user creates their own password
+            new_hash = hash_password(pw)
+            c.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, user["id"]))
+            user["password_hash"] = new_hash
+            first_setup = True
+        else:
+            if not verify_password(pw, stored_hash):
+                raise HTTPException(status_code=401, detail="Şifrə yanlışdır! Başqa istifadəçinin hesabına daxil ola bilməzsiniz.")
+
+        token = secrets.token_urlsafe(32)
+        c.execute("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)", (token, user["id"], now))
+        conn.commit()
+        return {
+            "success": True,
+            "token": token,
+            "first_setup": first_setup,
+            "user": sanitize_user(user)
+        }
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.get("/api/auth/me")
+def auth_me(auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    return {"success": True, "user": sanitize_user(dict(auth_user))}
+
+@app.post("/api/auth/change-password")
+def auth_change_password(req: ChangePasswordReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    new_pw = (req.new_password or "").strip()
+    if len(new_pw) < 4:
+        raise HTTPException(status_code=400, detail="Yeni şifrə ən azı 4 simvol olmalıdır")
+
+    stored_hash = auth_user.get("password_hash") or ""
+    if stored_hash:
+        if not verify_password((req.current_password or "").strip(), stored_hash):
+            raise HTTPException(status_code=401, detail="Mövcud şifrə yanlışdır!")
+
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new_pw), auth_user["id"]))
+        conn.commit()
+        return {"success": True, "message": "Şifrəniz uğurla yeniləndi 🔒"}
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.post("/api/auth/admin-reset-password")
+def auth_admin_reset_password(req: AdminResetPasswordReq, admin_user: Dict[str, Any] = Depends(require_admin_user)):
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("SELECT name FROM users WHERE id = ?", (req.target_user_id,))
+        target = c.fetchone()
+        if not target:
+            raise HTTPException(status_code=404, detail="İstifadəçi tapılmadı")
+        c.execute("UPDATE users SET password_hash = '' WHERE id = ?", (req.target_user_id,))
+        c.execute("DELETE FROM sessions WHERE user_id = ?", (req.target_user_id,))
+        conn.commit()
+        return {"success": True, "message": f"{target['name']} üçün şifrə sıfırlandı (növbəti girişdə yeni şifrə qoyacaq)"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.post("/api/auth/logout")
+def auth_logout(x_auth_token: Optional[str] = Header(None)):
+    if x_auth_token:
+        conn = get_db()
+        try:
+            conn.execute("DELETE FROM sessions WHERE token = ?", (x_auth_token,))
+            conn.commit()
+        finally:
+            conn.close()
+    return {"success": True}
+
 # ==================== CORE STATE API ====================
 
 @app.get("/api/state")
@@ -123,9 +318,9 @@ def get_state():
     c.execute("SELECT * FROM studios ORDER BY id")
     studios = [dict(row) for row in c.fetchall()]
     
-    # Users
+    # Users (never expose password_hash)
     c.execute("SELECT * FROM users ORDER BY id")
-    users = [dict(row) for row in c.fetchall()]
+    users = [sanitize_user(dict(row)) for row in c.fetchall()]
     
     # Items
     c.execute("SELECT * FROM items ORDER BY category, name, unit_number")
@@ -202,7 +397,12 @@ def get_state():
 # ==================== ONE-TOUCH CHECKOUT ====================
 
 @app.post("/api/action/checkout")
-def action_checkout(req: CheckoutReq):
+def action_checkout(req: CheckoutReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    if auth_user.get("role") == "VIEWER":
+        raise HTTPException(status_code=403, detail="Viewer rejimində avadanlıq götürmək olmaz")
+    if req.user_id and req.user_id != auth_user["id"]:
+        raise HTTPException(status_code=403, detail="Başqa istifadəçinin adından avadanlıq götürə bilməzsiniz!")
+
     conn = get_db()
     c = conn.cursor()
     now = datetime.now().isoformat()
@@ -223,10 +423,7 @@ def action_checkout(req: CheckoutReq):
             h_name = u["name"] if u else "digər şəxs"
             raise HTTPException(status_code=409, detail=f"Bu avadanlıq artıq götürülüb! (Hazırda {h_name}-dadır)")
             
-        c.execute("SELECT * FROM users WHERE id = ?", (req.user_id,))
-        user = c.fetchone()
-        if not user:
-            raise HTTPException(status_code=404, detail="İstifadəçi tapılmadı")
+        user = auth_user
             
         c.execute("""
             UPDATE items 
@@ -262,7 +459,12 @@ def action_checkout(req: CheckoutReq):
 # ==================== PEER-TO-PEER HANDOVER ====================
 
 @app.post("/api/action/handover")
-def action_handover(req: HandoverReq):
+def action_handover(req: HandoverReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    if auth_user.get("role") == "VIEWER":
+        raise HTTPException(status_code=403, detail="Viewer rejimində təhvil almaq olmaz")
+    if req.to_user_id and req.to_user_id != auth_user["id"]:
+        raise HTTPException(status_code=403, detail="Başqa istifadəçinin adından təhvil ala bilməzsiniz!")
+
     conn = get_db()
     c = conn.cursor()
     now = datetime.now().isoformat()
@@ -275,10 +477,7 @@ def action_handover(req: HandoverReq):
         if not item:
             raise HTTPException(status_code=404, detail="Avadanlıq tapılmadı")
             
-        c.execute("SELECT * FROM users WHERE id = ?", (req.to_user_id,))
-        to_user = c.fetchone()
-        if not to_user:
-            raise HTTPException(status_code=404, detail="Qəbul edən şəxs tapılmadı")
+        to_user = auth_user
             
         prev_holder_id = item["current_holder_id"]
         from_name = "Baza"
@@ -343,7 +542,7 @@ def action_handover(req: HandoverReq):
 # ==================== RETURN GEAR ====================
 
 @app.post("/api/action/return")
-def action_return(req: ReturnReq):
+def action_return(req: ReturnReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
     conn = get_db()
     c = conn.cursor()
     now = datetime.now().isoformat()
@@ -355,10 +554,12 @@ def action_return(req: ReturnReq):
         item = c.fetchone()
         if not item:
             raise HTTPException(status_code=404, detail="Avadanlıq tapılmadı")
+
+        if item["current_holder_id"] and item["current_holder_id"] != auth_user["id"] and auth_user.get("role") != "ADMIN":
+            raise HTTPException(status_code=403, detail="Bu avadanlıq başqasının üzərindədir — yalnız sahibi və ya Admin qaytara bilər")
             
-        c.execute("SELECT * FROM users WHERE id = ?", (req.user_id,))
-        user = c.fetchone()
-        user_name = user["name"] if user else "İstifadəçi"
+        user = auth_user
+        user_name = user["name"]
         
         c.execute("SELECT * FROM studios WHERE id = ?", (req.studio_id,))
         studio = c.fetchone()
@@ -417,7 +618,12 @@ def action_return(req: ReturnReq):
 # ==================== DƏST / KIT CHECKOUT (ATOMIC BUNDLE) ====================
 
 @app.post("/api/action/kit/checkout")
-def action_kit_checkout(req: KitCheckoutReq):
+def action_kit_checkout(req: KitCheckoutReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    if auth_user.get("role") == "VIEWER":
+        raise HTTPException(status_code=403, detail="Viewer rejimində dəst götürmək olmaz")
+    if req.user_id and req.user_id != auth_user["id"]:
+        raise HTTPException(status_code=403, detail="Başqa istifadəçinin adından dəst götürə bilməzsiniz!")
+
     conn = get_db()
     c = conn.cursor()
     now = datetime.now().isoformat()
@@ -430,10 +636,7 @@ def action_kit_checkout(req: KitCheckoutReq):
         if not kit:
             raise HTTPException(status_code=404, detail="Dəst tapılmadı")
             
-        c.execute("SELECT * FROM users WHERE id = ?", (req.user_id,))
-        user = c.fetchone()
-        if not user:
-            raise HTTPException(status_code=404, detail="İstifadəçi tapılmadı")
+        user = auth_user
             
         c.execute("SELECT category, model_name, quantity FROM kit_items WHERE kit_id = ?", (kit["id"],))
         kit_items = c.fetchall()
@@ -518,14 +721,18 @@ def action_kit_checkout(req: KitCheckoutReq):
 @app.post("/api/action/report-damage")
 async def report_damage(
     item_code: str = Form(...),
-    user_id: str = Form(...),
+    user_id: Optional[str] = Form(None),
     severity: str = Form(...),
     description: str = Form(...),
-    photo: Optional[UploadFile] = File(None)
+    photo: Optional[UploadFile] = File(None),
+    file: Optional[UploadFile] = File(None),
+    auth_user: Dict[str, Any] = Depends(get_authenticated_user)
 ):
     conn = get_db()
     c = conn.cursor()
     now = datetime.now().isoformat()
+    acting_uid = auth_user["id"]
+    user_name = auth_user["name"]
     
     try:
         c.execute("BEGIN IMMEDIATE")
@@ -535,17 +742,14 @@ async def report_damage(
         if not item:
             raise HTTPException(status_code=404, detail="Avadanlıq tapılmadı")
             
-        c.execute("SELECT * FROM users WHERE id = ?", (user_id,))
-        user = c.fetchone()
-        user_name = user["name"] if user else "Naməlum"
-        
+        upload = photo or file
         photo_url = None
-        if photo and photo.filename:
-            ext = os.path.splitext(photo.filename)[1] or ".jpg"
+        if upload and upload.filename:
+            ext = os.path.splitext(upload.filename)[1] or ".jpg"
             unique_fn = f"dmg_{uuid.uuid4().hex[:10]}{ext}"
             dest_path = os.path.join(UPLOADS_DIR, unique_fn)
             with open(dest_path, "wb") as buffer:
-                shutil.copyfileobj(photo.file, buffer)
+                shutil.copyfileobj(upload.file, buffer)
             photo_url = f"/uploads/{unique_fn}"
             
         holder_name = "Bazada"
@@ -565,7 +769,7 @@ async def report_damage(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
         """, (
             dmg_id, item["code"], item["name"], item["unit_number"],
-            user_id, user_name, item["current_holder_id"], holder_name,
+            acting_uid, user_name, item["current_holder_id"], holder_name,
             severity, description, photo_url, now
         ))
         
@@ -579,7 +783,7 @@ async def report_damage(
             ) VALUES (?, 'damage_report', ?, ?, ?, ?, ?, ?, ?)
         """, (
             str(uuid.uuid4()), item["code"], item["name"], item["unit_number"],
-            user_id, user_name, f"{severity}: {description}", now
+            acting_uid, user_name, f"{severity}: {description}", now
         ))
         
         conn.commit()
@@ -594,7 +798,7 @@ async def report_damage(
         conn.close()
 
 @app.post("/api/action/resolve-damage")
-def action_resolve_damage(req: ResolveDamageReq):
+def action_resolve_damage(req: ResolveDamageReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
     conn = get_db()
     c = conn.cursor()
     now = datetime.now().isoformat()
@@ -607,9 +811,8 @@ def action_resolve_damage(req: ResolveDamageReq):
         if not dmg:
             raise HTTPException(status_code=404, detail="Zədə qeydi tapılmadı")
             
-        c.execute("SELECT * FROM users WHERE id = ?", (req.user_id,))
-        user = c.fetchone()
-        user_name = user["name"] if user else "İstifadəçi"
+        user = auth_user
+        user_name = user["name"]
         
         c.execute("""
             UPDATE damages 
@@ -659,7 +862,7 @@ def action_resolve_damage(req: ResolveDamageReq):
 # ==================== ADMIN: KITS & GEAR MANAGEMENT ====================
 
 @app.post("/api/kits/create")
-def admin_create_kit(req: CreateKitReq):
+def admin_create_kit(req: CreateKitReq, admin_user: Dict[str, Any] = Depends(require_admin_user)):
     conn = get_db()
     c = conn.cursor()
     now = datetime.now().isoformat()
@@ -670,7 +873,7 @@ def admin_create_kit(req: CreateKitReq):
         c.execute("""
             INSERT INTO kits (id, name, description, icon, created_by, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
-        """, (kit_id, req.name, req.description, req.icon or "🎒", req.user_id, now))
+        """, (kit_id, req.name, req.description, req.icon or "🎒", admin_user["id"], now))
         
         for item in req.items:
             c.execute("""
@@ -687,7 +890,7 @@ def admin_create_kit(req: CreateKitReq):
         conn.close()
 
 @app.post("/api/kits/delete/{kit_id}")
-def admin_delete_kit(kit_id: str):
+def admin_delete_kit(kit_id: str, admin_user: Dict[str, Any] = Depends(require_admin_user)):
     conn = get_db()
     c = conn.cursor()
     try:
@@ -699,7 +902,7 @@ def admin_delete_kit(kit_id: str):
         conn.close()
 
 @app.post("/api/items/create")
-def admin_create_items(req: CreateItemReq):
+def admin_create_items(req: CreateItemReq, admin_user: Dict[str, Any] = Depends(require_admin_user)):
     conn = get_db()
     c = conn.cursor()
     now = datetime.now().isoformat()
@@ -743,7 +946,7 @@ def admin_create_items(req: CreateItemReq):
         conn.close()
 
 @app.post("/api/items/status")
-def admin_update_item_status(req: UpdateItemStatusReq):
+def admin_update_item_status(req: UpdateItemStatusReq, admin_user: Dict[str, Any] = Depends(require_admin_user)):
     conn = get_db()
     c = conn.cursor()
     now = datetime.now().isoformat()
@@ -785,7 +988,7 @@ def admin_update_item_status(req: UpdateItemStatusReq):
         conn.close()
 
 @app.post("/api/items/delete/{item_code}")
-def admin_delete_item(item_code: str, user_id: Optional[str] = None):
+def admin_delete_item(item_code: str, user_id: Optional[str] = None, admin_user: Dict[str, Any] = Depends(require_admin_user)):
     conn = get_db()
     c = conn.cursor()
     now = datetime.now().isoformat()
@@ -796,12 +999,7 @@ def admin_delete_item(item_code: str, user_id: Optional[str] = None):
         if not item:
             raise HTTPException(status_code=404, detail="Avadanlıq tapılmadı")
         
-        user_name = "Admin"
-        if user_id:
-            c.execute("SELECT name FROM users WHERE id = ?", (user_id,))
-            u = c.fetchone()
-            if u:
-                user_name = u["name"]
+        user_name = admin_user["name"]
 
         # Clean from damages if any
         c.execute("DELETE FROM damages WHERE item_code = ?", (item["code"],))
@@ -837,12 +1035,24 @@ def admin_delete_item(item_code: str, user_id: Optional[str] = None):
         conn.close()
 
 @app.post("/api/users/update")
-def update_users(req: UpdateUsersReq):
+def update_users(req: UpdateUsersReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    is_admin = auth_user.get("role") == "ADMIN"
+
+    for u in req.users:
+        if not is_admin:
+            if u.get("id") != auth_user["id"]:
+                raise HTTPException(status_code=403, detail="Başqa əməkdaşın profilini yalnız Admin dəyişə bilər!")
+            if (u.get("role") or "").upper() == "ADMIN":
+                raise HTTPException(status_code=403, detail="ADMIN rolunu yalnız mövcud Admin təyin edə bilər!")
+
     conn = get_db()
     c = conn.cursor()
     try:
         c.execute("BEGIN IMMEDIATE")
         for u in req.users:
+            new_role = u.get("role")
+            if not is_admin and new_role == "ADMIN":
+                new_role = auth_user["role"]
             c.execute("""
                 UPDATE users 
                 SET name = ?,
@@ -850,9 +1060,12 @@ def update_users(req: UpdateUsersReq):
                     phone = COALESCE(?, phone),
                     avatar = COALESCE(?, avatar)
                 WHERE id = ?
-            """, (u["name"], u.get("role"), u.get("phone"), u.get("avatar"), u["id"]))
+            """, (u["name"], new_role, u.get("phone"), u.get("avatar"), u["id"]))
         conn.commit()
         return {"success": True, "message": "İstifadəçi məlumatları yeniləndi"}
+    except HTTPException:
+        conn.rollback()
+        raise
     except Exception as e:
         conn.rollback()
         raise HTTPException(status_code=500, detail=str(e))
@@ -860,17 +1073,34 @@ def update_users(req: UpdateUsersReq):
         conn.close()
 
 @app.post("/api/upload-photo")
-async def upload_photo(file: UploadFile = File(...)):
-    ext = os.path.splitext(file.filename)[1] or ".jpg"
+async def upload_photo(
+    file: Optional[UploadFile] = File(None),
+    photo: Optional[UploadFile] = File(None),
+    auth_user: Dict[str, Any] = Depends(get_authenticated_user)
+):
+    upload = file or photo
+    if not upload:
+        raise HTTPException(status_code=400, detail="Şəkil faylı seçilməyib")
+    ext = os.path.splitext(upload.filename or "")[1].lower() or ".jpg"
+    if ext not in [".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic"]:
+        ext = ".jpg"
     unique_fn = f"photo_{uuid.uuid4().hex[:10]}{ext}"
     dest_path = os.path.join(UPLOADS_DIR, unique_fn)
     with open(dest_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+        shutil.copyfileobj(upload.file, buffer)
     return {"url": f"/uploads/{unique_fn}"}
 
 @app.get("/api/backup")
-def export_backup():
+def export_backup(token: Optional[str] = None, x_auth_token: Optional[str] = Header(None)):
+    user = resolve_session_user(x_auth_token or token)
+    if not user or user.get("role") != "ADMIN":
+        raise HTTPException(status_code=403, detail="Baza nüsxəsini yalnız Admin yükləyə bilər")
     if os.path.exists(DB_PATH):
+        conn = get_db()
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            conn.close()
         return FileResponse(DB_PATH, filename="tech_control_backup.db")
     raise HTTPException(status_code=404, detail="Baza tapılmadı")
 
