@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="TechControl">
-  <meta name="theme-color" content="#08080c">
+  <meta name="theme-color" content="#f4f6fa">
   <title>Tech Control — Avadanlıq İdarəetmə Sistemi</title>
   <link rel="manifest" href="/static/manifest.json">
   <link rel="apple-touch-icon" href="/static/icon-192.png">
@@ -14,9 +14,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=9.1">
+  <link rel="stylesheet" href="/static/style.css?v=10.0">
 </head>
-<body>
+<body data-theme="light">
 
   <!-- TOAST NOTIFICATION -->
   <div id="toast" class="toast">
@@ -134,6 +134,33 @@
       </div>
     </div>
 
+    <!-- QUICK ACTIONS PANEL (TEZ ƏMƏLİYYATLAR) -->
+    <section class="quick-actions-wrap">
+      <div class="qa-section-label">⚡ TEZ ƏMƏLİYYATLAR</div>
+      <div class="quick-actions-grid">
+        <button type="button" class="qa-card qa-orange" onclick="quickGrabFlow()">
+          <span class="qa-icon">✋</span>
+          <span class="qa-title">Tez Götür</span>
+          <span class="qa-sub">Anbardan seç</span>
+        </button>
+        <button type="button" class="qa-card qa-green" onclick="quickReturnFlow()">
+          <span class="qa-icon">↩️</span>
+          <span class="qa-title">Qaytar</span>
+          <span class="qa-sub">Bazaya təhvil</span>
+        </button>
+        <button type="button" class="qa-card qa-red" onclick="openReportDamageSheet()">
+          <span class="qa-icon">⚠️</span>
+          <span class="qa-title">Qüsur Bildir</span>
+          <span class="qa-sub">Akt + Foto</span>
+        </button>
+        <button type="button" class="qa-card qa-blue" onclick="switchNavTab('kits')">
+          <span class="qa-icon">🎒</span>
+          <span class="qa-title">Dəstlər</span>
+          <span class="qa-sub">1 toxunuşlu paket</span>
+        </button>
+      </div>
+    </section>
+
     <!-- MAIN TABS CONTAINER -->
     <main class="tab-content">
 
@@ -237,8 +264,15 @@
 
     </main>
 
-    <!-- ==================== BOTTOM NAVIGATION BAR ==================== -->
+    <!-- ==================== BOTTOM NAVIGATION / DESKTOP SIDEBAR ==================== -->
     <nav class="bottom-nav">
+      <div class="sidebar-brand">
+        <div class="sb-logo">📹</div>
+        <div>
+          <div class="sb-title">TECH CONTROL</div>
+          <div class="sb-status"><span class="live-dot"></span> Canlı Anbar</div>
+        </div>
+      </div>
       <div class="nav-tab-btn active" data-tab="catalog" onclick="switchNavTab('catalog')">
         <div class="nav-tab-icon">📦</div>
         <div class="nav-tab-label">Anbar</div>
@@ -281,7 +315,7 @@
         <label style="display: block; font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px;">
           Təhvil verilən məkan:
         </label>
-        <select id="return-studio-picker" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:white; font-size:14px; outline:none;"></select>
+        <select id="return-studio-picker" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:var(--text-primary); font-size:14px; outline:none;"></select>
       </div>
 
       <button id="btn-confirm-return" class="sheet-btn green">✅ Bəli, Qaytar</button>
@@ -337,12 +371,12 @@
 
       <div style="margin-bottom: 10px;">
         <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Avadanlıq</label>
-        <select id="dmg-report-gear-select" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:white; font-size:14px; outline:none;"></select>
+        <select id="dmg-report-gear-select" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:var(--text-primary); font-size:14px; outline:none;"></select>
       </div>
 
       <div style="margin-bottom: 10px;">
         <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Zədənin Dərəcəsi</label>
-        <select id="dmg-report-severity" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:white; font-size:14px; outline:none;">
+        <select id="dmg-report-severity" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:var(--text-primary); font-size:14px; outline:none;">
           <option value="Yüngül Cızıq">Yüngül Cızıq / Kosmetik</option>
           <option value="Orta Nasazlıq">Orta Nasazlıq (İşləyir)</option>
           <option value="Ciddi Sınıq">Ciddi Sınıq / İşləmir</option>
@@ -408,7 +442,7 @@
 
       <div style="margin-bottom: 10px;">
         <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:4px;">Kateqoriya</label>
-        <select id="add-gear-cat" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:white; font-size:14px; outline:none;">
+        <select id="add-gear-cat" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:var(--text-primary); font-size:14px; outline:none;">
           <option value="Kameralar">Kameralar</option>
           <option value="Obyektivlər">Obyektivlər</option>
           <option value="İşıqlar">İşıqlar</option>
@@ -553,7 +587,7 @@
 
         <div>
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">İşçi Rolu (Vəzifə):</label>
-          <select id="prof-role-select" class="role-select-box" style="width: 100%; margin-top: 4px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 10px; color: white; font-size: 13px; font-weight: 700; outline: none;">
+          <select id="prof-role-select" class="role-select-box" style="width: 100%; margin-top: 4px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 10px; color: var(--text-primary); font-size: 13px; font-weight: 700; outline: none;">
             <!-- Populated dynamically based on permissions -->
           </select>
         </div>
@@ -588,6 +622,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=9.1"></script>
+  <script src="/static/app.js?v=10.0"></script>
 </body>
 </html>

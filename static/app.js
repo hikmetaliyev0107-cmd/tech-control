@@ -166,9 +166,11 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // Load saved theme
-  const savedTheme = localStorage.getItem('tc_theme') || 'dark';
+  // Load saved theme (default Clean Daylight White)
+  const savedTheme = localStorage.getItem('tc_theme_v10') || 'light';
   document.body.setAttribute('data-theme', savedTheme);
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', savedTheme === 'light' ? '#f4f6fa' : '#050509');
 
   // Load saved session token & user
   AUTH_TOKEN = localStorage.getItem('tc_token');
@@ -642,28 +644,29 @@ function renderCatalog() {
     const holder = item.current_holder_id ? STATE.users.find(u => u.id === item.current_holder_id) : null;
     const holderName = holder ? holder.name : 'Naməlum';
 
-    let tagHtml = isMine
-      ? `<span class="tag-badge tag-avail">📸 Məndədir</span>`
+    const topBadge = isMine
+      ? `<span class="tag-badge tag-avail">📸 Məndə</span>`
       : isAvail
-      ? `<span class="tag-badge tag-avail">✅ Anbarda</span>`
-      : `<span class="tag-badge tag-inuse">🔴 ${holderName}</span>`;
+      ? `<span class="tag-badge tag-avail">✅ Hazır</span>`
+      : `<span class="tag-badge tag-inuse">🔴 ${holderName.split(' ')[0]}</span>`;
 
+    let extraTags = '';
     if (item.is_stationary) {
-      tagHtml += ` <span class="tag-badge tag-stat">📌 Daimi</span>`;
+      extraTags += `<span class="tag-badge tag-stat">📌 Daimi</span>`;
     }
     if (item.condition === 'broken') {
-      tagHtml += ` <span class="tag-badge tag-dmg">💔 Sınıq</span>`;
+      extraTags += `<span class="tag-badge tag-dmg">💔 Sınıq</span>`;
     } else if (item.condition === 'minor_defect') {
-      tagHtml += ` <span class="tag-badge tag-dmg">⚠️ Qüsur</span>`;
+      extraTags += `<span class="tag-badge tag-dmg">⚠️ Qüsur</span>`;
     }
 
     let actionBtn = '';
     if (isMine) {
-      actionBtn = `<button class="mg-return-btn" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">↩ Qaytar</button>`;
+      actionBtn = `<button class="mg-return-btn tile-action-btn" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">↩ Qaytar</button>`;
     } else if (isAvail) {
-      actionBtn = `<button class="btn-grab-touch" onclick="event.stopPropagation(); executeOneTouchGrab('${item.code}')">✋ GÖTÜR</button>`;
+      actionBtn = `<button class="btn-grab-touch tile-action-btn" onclick="event.stopPropagation(); executeOneTouchGrab('${item.code}')">✋ GÖTÜR</button>`;
     } else {
-      actionBtn = `<button class="btn-transfer-touch" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">🤝 Təhvil Al</button>`;
+      actionBtn = `<button class="btn-transfer-touch tile-action-btn" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">🤝 Təhvil Al</button>`;
     }
 
     const statusClass = (item.condition === 'broken')
@@ -675,13 +678,16 @@ function renderCatalog() {
       : 'is-inuse';
 
     return `
-      <div class="gear-row ${statusClass}" onclick="openGearDetails('${item.code}')">
-        <div class="gr-icon">${icon}</div>
+      <div class="gear-row gear-tile ${statusClass}" onclick="openGearDetails('${item.code}')">
+        <div class="gr-top-row">
+          <div class="gr-icon">${icon}</div>
+          ${topBadge}
+        </div>
         <div class="gr-info">
-          <div class="gr-title">${item.name} #${String(item.unit_number).padStart(2, '0')}</div>
+          <div class="gr-title" title="${item.name}">${item.name} #${String(item.unit_number).padStart(2, '0')}</div>
           <div class="gr-meta">
-            <span style="font-family:monospace; font-weight:800; color:var(--orange);">${item.code}</span>
-            ${tagHtml}
+            <span class="gr-code-pill">${item.code}</span>
+            ${extraTags}
           </div>
         </div>
         <div class="gr-action">${actionBtn}</div>
@@ -1009,7 +1015,7 @@ function renderDamagesView() {
           <span class="tag-badge ${isResolved ? 'tag-avail' : 'tag-dmg'}">${isResolved ? '✅ Təmirli' : (d.severity || 'Zədə')}</span>
         </div>
 
-        <div style="font-size:13px; color:#fca5a5; margin:6px 0;">"${d.description || 'İzahat yoxdur'}"</div>
+        <div style="font-size:13px; color:var(--red); font-weight:600; margin:6px 0;">"${d.description || 'İzahat yoxdur'}"</div>
 
         <div style="font-size:11px; color:var(--text-muted); line-height:1.5;">
           <div>👤 <strong>Bildirən:</strong> ${d.reported_by_name}</div>
@@ -1542,7 +1548,7 @@ function openEditUsersModal() {
         <span style="font-size:20px; width:28px; text-align:center;">${renderUserAvatar(u.avatar, 24)}</span>
         <span style="font-size:12px;" title="${u.has_password ? 'Şifrəli' : 'Şifrə təyin edilməyib'}">${lockIcon}</span>
         <input type="text" id="edit-user-name-${u.id}" class="search-input" value="${u.name}" style="flex:1; min-width:80px; padding:8px 8px; font-size:13px;">
-        <select id="edit-user-role-${u.id}" style="padding:8px 6px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:8px; color:white; font-size:11px; outline:none;">
+        <select id="edit-user-role-${u.id}" style="padding:8px 6px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:8px; color:var(--text-primary); font-size:11px; outline:none;">
           ${roles.map(r => `<option value="${r.val}" ${u.role === r.val ? 'selected' : ''}>${r.label}</option>`).join('')}
         </select>
         ${resetBtn}
@@ -1633,11 +1639,41 @@ function closeAllSheets() {
   document.querySelectorAll('.sheet-overlay').forEach(s => s.classList.remove('active'));
 }
 
+function quickGrabFlow() {
+  switchNavTab('catalog');
+  setCatalogCategory('all');
+  const inp = document.getElementById('catalog-search-input');
+  if (inp) {
+    inp.value = '';
+    inp.focus();
+    inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  showToast("Götürmək istədiyiniz avadanlığı seçin ✋", "success");
+}
+
+function quickReturnFlow() {
+  if (!CURRENT_USER) return;
+  const myItems = (STATE.items || []).filter(i => i.current_holder_id === CURRENT_USER.id);
+  if (myItems.length === 0) {
+    showToast("Hazırda üzərinizdə qaytarılacaq avadanlıq yoxdur", "warn");
+    return;
+  }
+  if (myItems.length === 1) {
+    openReturnConfirmSheet(myItems[0].code);
+  } else {
+    const shelf = document.getElementById('my-gear-shelf');
+    if (shelf) shelf.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    openReturnConfirmSheet(myItems[0].code);
+  }
+}
+
 function toggleTheme() {
-  const cur = document.body.getAttribute('data-theme') || 'dark';
-  const next = cur === 'dark' ? 'light' : 'dark';
+  const cur = document.body.getAttribute('data-theme') || 'light';
+  const next = cur === 'light' ? 'dark' : 'light';
   document.body.setAttribute('data-theme', next);
-  localStorage.setItem('tc_theme', next);
+  localStorage.setItem('tc_theme_v10', next);
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#f4f6fa' : '#050509');
   vibrate([20]);
 }
 
