@@ -195,6 +195,19 @@ class ChangePasswordReq(BaseModel):
 class AdminResetPasswordReq(BaseModel):
     target_user_id: str
 
+class BulkCheckoutReq(BaseModel):
+    item_codes: List[str]
+    note: Optional[str] = ""
+
+class BulkReturnReq(BaseModel):
+    item_codes: List[str]
+    studio_id: str = "baza"
+    note: Optional[str] = ""
+
+class BulkHandoverReq(BaseModel):
+    item_codes: List[str]
+    note: Optional[str] = ""
+
 # ==================== AUTHENTICATION API ====================
 
 @app.post("/api/auth/login")
@@ -310,7 +323,9 @@ def auth_logout(x_auth_token: Optional[str] = Header(None)):
 # ==================== CORE STATE API ====================
 
 @app.get("/api/state")
-def get_state():
+def get_state(x_auth_token: Optional[str] = Header(None)):
+    auth_user = resolve_session_user(x_auth_token)
+    is_admin = bool(auth_user and auth_user.get("role") == "ADMIN")
     conn = get_db()
     c = conn.cursor()
     
@@ -367,9 +382,11 @@ def get_state():
         dd["resolved"] = bool(dd["resolved"])
         damages.append(dd)
         
-    # History (Latest 100)
-    c.execute("SELECT * FROM history ORDER BY timestamp DESC LIMIT 100")
-    history = [dict(row) for row in c.fetchall()]
+    # History (ONLY exposed to ADMIN users)
+    history = []
+    if is_admin:
+        c.execute("SELECT * FROM history ORDER BY timestamp DESC LIMIT 250")
+        history = [dict(row) for row in c.fetchall()]
     
     # Calculated stats
     total_items = len(items)
@@ -606,6 +623,182 @@ def action_return(req: ReturnReq, auth_user: Dict[str, Any] = Depends(get_authen
         
         conn.commit()
         return {"success": True, "message": f"{item['name']} #{item['unit_number']} {studio_name} qaytarıldı"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+# ==================== BULK CHECKOUT / RETURN / HANDOVER ====================
+
+@app.post("/api/action/bulk-checkout")
+def action_bulk_checkout(req: BulkCheckoutReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    if auth_user.get("role") == "VIEWER":
+        raise HTTPException(status_code=403, detail="Viewer rejimində avadanlıq götürmək olmaz")
+    codes = [c.strip() for c in (req.item_codes or []) if c and c.strip()]
+    if not codes:
+        raise HTTPException(status_code=400, detail="Heç bir avadanlıq seçilməyib")
+
+    conn = get_db()
+    c = conn.cursor()
+    now = datetime.now().isoformat()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        items_to_take = []
+        for code in codes:
+            c.execute("SELECT * FROM items WHERE code = ?", (code,))
+            item = c.fetchone()
+            if not item:
+                raise HTTPException(status_code=404, detail=f"Avadanlıq tapılmadı: {code}")
+            if item["status"] != "available":
+                raise HTTPException(status_code=409, detail=f"'{item['name']}' ({code}) artıq istifadədədir")
+            items_to_take.append(item)
+
+        for item in items_to_take:
+            c.execute("""
+                UPDATE items
+                SET status = 'in_use',
+                    current_holder_id = ?,
+                    last_action_date = ?,
+                    last_action_by = ?
+                WHERE code = ?
+            """, (auth_user["id"], now, auth_user["name"], item["code"]))
+
+            c.execute("""
+                INSERT INTO history (
+                    id, action, item_code, item_name, unit_number,
+                    user_id, user_name, from_location, note, timestamp
+                ) VALUES (?, 'checkout', ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                str(uuid.uuid4()), item["code"], item["name"], item["unit_number"],
+                auth_user["id"], auth_user["name"], item["current_location"],
+                req.note or f"Toplu götürülmə ({len(items_to_take)} ədəd)", now
+            ))
+
+        conn.commit()
+        return {"success": True, "count": len(items_to_take), "message": f"{len(items_to_take)} ədəd avadanlıq bir dəfəlik adınıza keçirildi!"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.post("/api/action/bulk-return")
+def action_bulk_return(req: BulkReturnReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    codes = [c.strip() for c in (req.item_codes or []) if c and c.strip()]
+    if not codes:
+        raise HTTPException(status_code=400, detail="Qaytarılacaq avadanlıq seçilməyib")
+
+    conn = get_db()
+    c = conn.cursor()
+    now = datetime.now().isoformat()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("SELECT * FROM studios WHERE id = ?", (req.studio_id,))
+        studio = c.fetchone()
+        studio_name = studio["name"] if studio else "Əsas Baza"
+
+        items_to_ret = []
+        for code in codes:
+            c.execute("SELECT * FROM items WHERE code = ?", (code,))
+            item = c.fetchone()
+            if not item:
+                raise HTTPException(status_code=404, detail=f"Avadanlıq tapılmadı: {code}")
+            if item["current_holder_id"] and item["current_holder_id"] != auth_user["id"] and auth_user.get("role") != "ADMIN":
+                raise HTTPException(status_code=403, detail=f"'{item['name']}' başqasının üzərindədir")
+            items_to_ret.append(item)
+
+        for item in items_to_ret:
+            c.execute("""
+                UPDATE items
+                SET status = 'available',
+                    current_holder_id = NULL,
+                    current_location = ?,
+                    last_action_date = ?,
+                    last_action_by = ?
+                WHERE code = ?
+            """, (req.studio_id, now, f"{auth_user['name']} ({studio_name} qaytardı)", item["code"]))
+
+            c.execute("""
+                INSERT INTO history (
+                    id, action, item_code, item_name, unit_number,
+                    user_id, user_name, studio_name, note, timestamp
+                ) VALUES (?, 'return', ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                str(uuid.uuid4()), item["code"], item["name"], item["unit_number"],
+                auth_user["id"], auth_user["name"], studio_name,
+                req.note or f"Toplu qaytarılma ({len(items_to_ret)} ədəd)", now
+            ))
+
+        conn.commit()
+        return {"success": True, "count": len(items_to_ret), "message": f"{len(items_to_ret)} ədəd avadanlıq {studio_name} məkanına bir dəfəlik təhvil verildi!"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.post("/api/action/bulk-handover")
+def action_bulk_handover(req: BulkHandoverReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    if auth_user.get("role") == "VIEWER":
+        raise HTTPException(status_code=403, detail="Viewer rejimində təhvil almaq olmaz")
+    codes = [c.strip() for c in (req.item_codes or []) if c and c.strip()]
+    if not codes:
+        raise HTTPException(status_code=400, detail="Heç bir avadanlıq seçilməyib")
+
+    conn = get_db()
+    c = conn.cursor()
+    now = datetime.now().isoformat()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        moved = 0
+        for code in codes:
+            c.execute("SELECT * FROM items WHERE code = ?", (code,))
+            item = c.fetchone()
+            if not item:
+                continue
+            prev_holder_id = item["current_holder_id"]
+            if prev_holder_id == auth_user["id"]:
+                continue
+            from_name = "Baza"
+            if prev_holder_id:
+                u = c.execute("SELECT name FROM users WHERE id = ?", (prev_holder_id,)).fetchone()
+                if u:
+                    from_name = u["name"]
+
+            c.execute("""
+                UPDATE items
+                SET status = 'in_use',
+                    current_holder_id = ?,
+                    last_action_date = ?,
+                    last_action_by = ?
+                WHERE code = ?
+            """, (auth_user["id"], now, f"{auth_user['name']} (Təhvil aldı: {from_name})", item["code"]))
+
+            c.execute("""
+                INSERT INTO history (
+                    id, action, item_code, item_name, unit_number,
+                    from_user_id, from_user_name, to_user_id, to_user_name,
+                    note, timestamp
+                ) VALUES (?, 'handover', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                str(uuid.uuid4()), item["code"], item["name"], item["unit_number"],
+                prev_holder_id, from_name, auth_user["id"], auth_user["name"],
+                req.note or "Toplu təhvil alma", now
+            ))
+            moved += 1
+
+        conn.commit()
+        return {"success": True, "count": moved, "message": f"{moved} ədəd avadanlıq bir dəfəlik adınıza təhvil alındı!"}
     except HTTPException:
         conn.rollback()
         raise
@@ -1031,6 +1224,22 @@ def admin_delete_item(item_code: str, user_id: Optional[str] = None, admin_user:
     except Exception as e:
         conn.rollback()
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.get("/api/admin/item-history/{item_code}")
+def admin_get_item_history(item_code: str, admin_user: Dict[str, Any] = Depends(require_admin_user)):
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        c.execute("""
+            SELECT * FROM history
+            WHERE item_code = ?
+            ORDER BY timestamp DESC
+            LIMIT 100
+        """, (item_code,))
+        rows = [dict(r) for r in c.fetchall()]
+        return {"success": True, "item_code": item_code, "history": rows}
     finally:
         conn.close()
 

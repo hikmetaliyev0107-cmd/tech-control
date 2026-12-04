@@ -17,6 +17,8 @@ let CURRENT_USER = null;
 let AUTH_TOKEN = null;
 let pendingLoginUser = null;
 let activeCatalogCat = 'all';
+let bulkSelectMode = false;
+let selectedBulkCodes = new Set();
 let pendingReturnItem = null;
 let pendingTransferItem = null;
 let transferDefectBlob = null;
@@ -242,7 +244,9 @@ async function fetchAppState() {
   if (inFlightStateFetch) return inFlightStateFetch;
   inFlightStateFetch = (async () => {
     try {
-      const res = await fetchWithTimeout('/api/state?t=' + Date.now(), {}, 20000);
+      const token = getAuthToken();
+      const headers = token ? { 'X-Auth-Token': token } : {};
+      const res = await fetchWithTimeout('/api/state?t=' + Date.now(), { headers }, 20000);
       if (res.ok) {
         const nextState = await res.json();
         const nextSig = computeStateSignature(nextState);
@@ -518,6 +522,16 @@ function renderMyGearShelf() {
   hdrCount.textContent = `${myItems.length} əldə`;
   countBadge.textContent = myItems.length;
 
+  const bulkRetBtn = document.getElementById('btn-bulk-return-shelf');
+  if (bulkRetBtn) {
+    if (myItems.length >= 2) {
+      bulkRetBtn.style.display = 'inline-flex';
+      bulkRetBtn.textContent = `↩️ Hamısını Qaytar (${myItems.length})`;
+    } else {
+      bulkRetBtn.style.display = 'none';
+    }
+  }
+
   if (myItems.length === 0) {
     shelf.classList.add('hidden');
     return;
@@ -644,11 +658,17 @@ function renderCatalog() {
     const holder = item.current_holder_id ? STATE.users.find(u => u.id === item.current_holder_id) : null;
     const holderName = holder ? holder.name : 'Naməlum';
 
-    const topBadge = isMine
+    const isChecked = bulkSelectMode && isAvail && selectedBulkCodes.has(item.code);
+
+    let topBadge = isMine
       ? `<span class="tag-badge tag-avail">📸 Məndə</span>`
       : isAvail
       ? `<span class="tag-badge tag-avail">✅ Hazır</span>`
       : `<span class="tag-badge tag-inuse">🔴 ${holderName.split(' ')[0]}</span>`;
+
+    if (bulkSelectMode && isAvail) {
+      topBadge = `<span class="tag-badge ${isChecked ? 'tag-avail' : ''}" style="font-size:12px;">${isChecked ? '☑️ Seçildi' : '⬜ Seç'}</span>`;
+    }
 
     let extraTags = '';
     if (item.is_stationary) {
@@ -661,7 +681,9 @@ function renderCatalog() {
     }
 
     let actionBtn = '';
-    if (isMine) {
+    if (bulkSelectMode && isAvail) {
+      actionBtn = `<button class="btn-grab-touch tile-action-btn" style="${isChecked ? 'background:var(--green);' : 'background:var(--bg-base); color:var(--text-primary); border:1px solid var(--border-highlight); box-shadow:none;'}" onclick="event.stopPropagation(); toggleBulkCode('${item.code}')">${isChecked ? '☑️ Seçildi' : '➕ Seç'}</button>`;
+    } else if (isMine) {
       actionBtn = `<button class="mg-return-btn tile-action-btn" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">↩ Qaytar</button>`;
     } else if (isAvail) {
       actionBtn = `<button class="btn-grab-touch tile-action-btn" onclick="event.stopPropagation(); executeOneTouchGrab('${item.code}')">✋ GÖTÜR</button>`;
@@ -677,8 +699,12 @@ function renderCatalog() {
       ? 'is-avail'
       : 'is-inuse';
 
+    const tileClick = (bulkSelectMode && isAvail)
+      ? `toggleBulkCode('${item.code}')`
+      : `openGearDetails('${item.code}')`;
+
     return `
-      <div class="gear-row gear-tile ${statusClass}" onclick="openGearDetails('${item.code}')">
+      <div class="gear-row gear-tile ${statusClass} ${isChecked ? 'bulk-selected' : ''}" onclick="${tileClick}">
         <div class="gr-top-row">
           <div class="gr-icon">${icon}</div>
           ${topBadge}
@@ -694,6 +720,170 @@ function renderCatalog() {
       </div>
     `;
   }).join('');
+  updateBulkBar();
+}
+
+function toggleBulkSelectMode() {
+  if (CURRENT_USER?.role === 'VIEWER') {
+    showToast("Viewer rejimində avadanlıq seçmək olmaz", "warn");
+    return;
+  }
+  bulkSelectMode = !bulkSelectMode;
+  if (!bulkSelectMode) selectedBulkCodes.clear();
+  const btn = document.getElementById('btn-bulk-select-toggle');
+  const row = document.getElementById('bulk-toolbar-row');
+  if (btn) btn.classList.toggle('active', bulkSelectMode);
+  if (row) row.classList.toggle('hidden', !bulkSelectMode);
+  renderCatalog();
+}
+
+function toggleBulkCode(code) {
+  if (selectedBulkCodes.has(code)) selectedBulkCodes.delete(code);
+  else selectedBulkCodes.add(code);
+  vibrate([15]);
+  renderCatalog();
+}
+
+function selectAllVisibleAvailable() {
+  const search = (document.getElementById('catalog-search-input')?.value || '').toLowerCase().trim();
+  (STATE.items || []).forEach(item => {
+    if (item.status !== 'available') return;
+    if (activeCatalogCat !== 'all' && item.category !== activeCatalogCat) return;
+    if (search) {
+      const ok = item.name.toLowerCase().includes(search) || item.code.toLowerCase().includes(search) || item.category.toLowerCase().includes(search);
+      if (!ok) return;
+    }
+    selectedBulkCodes.add(item.code);
+  });
+  renderCatalog();
+}
+
+function clearBulkSelection() {
+  selectedBulkCodes.clear();
+  bulkSelectMode = false;
+  document.getElementById('btn-bulk-select-toggle')?.classList.remove('active');
+  document.getElementById('bulk-toolbar-row')?.classList.add('hidden');
+  renderCatalog();
+}
+
+function updateBulkBar() {
+  const bar = document.getElementById('bulk-action-bar');
+  const cntEl = document.getElementById('bulk-selected-count');
+  if (!bar || !cntEl) return;
+  if (selectedBulkCodes.size > 0) {
+    cntEl.textContent = selectedBulkCodes.size;
+    bar.classList.remove('hidden');
+  } else {
+    bar.classList.add('hidden');
+  }
+}
+
+async function executeBulkCheckout() {
+  if (!CURRENT_USER || selectedBulkCodes.size === 0) return;
+  vibrate([40, 20, 60]);
+  try {
+    const res = await apiFetch('/api/action/bulk-checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_codes: Array.from(selectedBulkCodes) })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta baş verdi');
+
+    triggerConfetti();
+    showToast(data.message, "success");
+    clearBulkSelection();
+    await fetchAppState();
+    renderAllViews();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function openBulkReturnSheet() {
+  if (!CURRENT_USER) return;
+  const myItems = (STATE.items || []).filter(i => i.current_holder_id === CURRENT_USER.id);
+  if (myItems.length === 0) {
+    showToast("Üzərinizdə qaytarılacaq avadanlıq yoxdur", "warn");
+    return;
+  }
+
+  const listEl = document.getElementById('bulk-return-list');
+  listEl.innerHTML = myItems.map(item => `
+    <label class="bulk-ret-row">
+      <input type="checkbox" class="bulk-ret-chk" value="${item.code}" checked>
+      <span style="font-size:18px;">${CATEGORY_ICONS[item.category] || '📦'}</span>
+      <div style="flex:1; min-width:0;">
+        <div style="font-size:13px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${item.name} #${String(item.unit_number).padStart(2, '0')}</div>
+        <span class="gr-code-pill">${item.code}</span>
+      </div>
+    </label>
+  `).join('');
+
+  const picker = document.getElementById('bulk-return-studio-picker');
+  picker.innerHTML = (STATE.studios || []).map(s => `
+    <option value="${s.id}" ${s.id === 'baza' ? 'selected' : ''}>${s.name}</option>
+  `).join('');
+
+  openSheet('sheet-bulk-return');
+}
+
+function toggleAllBulkReturnChecks() {
+  const chks = Array.from(document.querySelectorAll('.bulk-ret-chk'));
+  const allChecked = chks.length > 0 && chks.every(c => c.checked);
+  chks.forEach(c => { c.checked = !allChecked; });
+}
+
+async function executeBulkReturn() {
+  const codes = Array.from(document.querySelectorAll('.bulk-ret-chk:checked')).map(c => c.value);
+  if (codes.length === 0) {
+    showToast("Qaytarmaq üçün ən azı 1 avadanlıq seçin", "warn");
+    return;
+  }
+  const studioId = document.getElementById('bulk-return-studio-picker')?.value || 'baza';
+  vibrate([50]);
+  closeAllSheets();
+
+  try {
+    const res = await apiFetch('/api/action/bulk-return', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_codes: codes, studio_id: studioId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta baş verdi');
+
+    triggerConfetti();
+    showToast(data.message, "success");
+    await fetchAppState();
+    renderAllViews();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function executeBulkHandover(codes, fromUserName) {
+  if (!CURRENT_USER || !codes || !codes.length) return;
+  const ok = window.confirm(`${fromUserName} üzərindəki bütün ${codes.length} ədəd avadanlığı bir dəfəlik öz adınıza təhvil almaq istəyirsiniz?`);
+  if (!ok) return;
+
+  vibrate([40, 20, 60]);
+  try {
+    const res = await apiFetch('/api/action/bulk-handover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_codes: codes })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Xəta baş verdi');
+
+    triggerConfetti();
+    showToast(data.message, "success");
+    await fetchAppState();
+    renderAllViews();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 }
 
 function setCatalogCategory(cat) {
@@ -768,6 +958,10 @@ function renderPeopleView() {
       }).join('');
     }
 
+    const bulkTakeAllBtn = (!isMe && userGear.length >= 2 && CURRENT_USER?.role !== 'VIEWER')
+      ? `<button type="button" class="btn-transfer-touch" style="width:100%; margin:8px 0 0; padding:9px;" onclick='executeBulkHandover(${JSON.stringify(userGear.map(g => g.code))}, "${user.name.replace(/"/g, '\\"')}")'>🤝 Hamısını Təhvil Al (${userGear.length} ədəd)</button>`
+      : '';
+
     return `
       <div class="employee-card">
         <div class="emp-header">
@@ -781,6 +975,7 @@ function renderPeopleView() {
         <div class="emp-items-grid">
           ${gearListHtml}
         </div>
+        ${bulkTakeAllBtn}
       </div>
     `;
   }).join('');
@@ -1150,37 +1345,68 @@ function renderStudiosView() {
   }).join('');
 }
 
-// ==================== 7. TARİXÇƏ (AUDIT LOG) ====================
+// ==================== 7. TARİXÇƏ (YALNIZ ADMIN AUDIT LOG) ====================
+
+function formatHistoryActionLabel(h) {
+  if (h.action === 'checkout') return `📤 <strong>${h.user_name || 'Əməkdaş'}</strong> anbardan götürdü${h.note ? ` · <span style="color:var(--text-muted);">${h.note}</span>` : ''}`;
+  if (h.action === 'handover') return `🤝 <strong>${h.from_user_name || 'Baza'}</strong> ➔ <strong>${h.to_user_name || 'Əməkdaş'}</strong> təhvil aldı`;
+  if (h.action === 'return') return `↩️ <strong>${h.user_name || 'Əməkdaş'}</strong> ➔ ${h.studio_name || 'Baza'} qaytardı`;
+  if (h.action === 'kit_checkout') return `🎒 <strong>${h.user_name || 'Əməkdaş'}</strong> dəstlə götürdü (${h.note || ''})`;
+  if (h.action === 'damage_resolved') return `✅ <strong>${h.user_name || 'Texnik'}</strong> zədəni həll etdi`;
+  if (h.action === 'delete_item') return `🗑️ <strong>${h.user_name || 'Admin'}</strong> bazadan sildi`;
+  if (h.action === 'status_change') return `⚙️ <strong>${h.user_name || 'Admin'}</strong> statusu dəyişdi: ${h.note || ''}`;
+  return `⚠️ <strong>${h.user_name || 'Əməkdaş'}</strong> qüsur qeyd etdi: ${h.note || ''}`;
+}
+
+function openAdminHistoryTab() {
+  if (CURRENT_USER?.role !== 'ADMIN') {
+    showToast("Avadanlıq tarixçəsini yalnız Admin görə bilər!", "error");
+    return;
+  }
+  switchNavTab('history');
+  renderHistoryView();
+}
 
 function renderHistoryView() {
   const container = document.getElementById('history-container');
   if (!container) return;
 
-  const history = STATE.history || [];
-  if (history.length === 0) {
-    container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-muted); font-size:13px;">Tarixçə hələlik boşdur</div>`;
+  if (CURRENT_USER?.role !== 'ADMIN') {
+    container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--red); font-weight:700; font-size:13px;">🔒 Bu bölmə yalnız Admin üçündür</div>`;
     return;
   }
 
-  container.innerHTML = history.slice(0, 60).map(h => {
-    const date = new Date(h.timestamp).toLocaleDateString('az-AZ', { day: 'numeric', month: 'short' });
+  const search = (document.getElementById('history-search-input')?.value || '').toLowerCase().trim();
+  let history = STATE.history || [];
+  if (search) {
+    history = history.filter(h =>
+      (h.item_code || '').toLowerCase().includes(search) ||
+      (h.item_name || '').toLowerCase().includes(search) ||
+      (h.user_name || '').toLowerCase().includes(search) ||
+      (h.from_user_name || '').toLowerCase().includes(search) ||
+      (h.to_user_name || '').toLowerCase().includes(search)
+    );
+  }
+
+  if (history.length === 0) {
+    container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-muted); font-size:13px;">Uyğun tarixçə qeydi tapılmadı</div>`;
+    return;
+  }
+
+  container.innerHTML = history.slice(0, 150).map(h => {
+    const date = new Date(h.timestamp).toLocaleDateString('az-AZ', { day: 'numeric', month: 'short', year: 'numeric' });
     const time = new Date(h.timestamp).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' });
 
-    let actionLabel = '';
-    if (h.action === 'checkout') actionLabel = `<strong>${h.user_name}</strong> anbardan götürdü`;
-    else if (h.action === 'handover') actionLabel = `<strong>${h.from_user_name}</strong> ➔ <strong>${h.to_user_name}</strong> əldən-ələ keçdi`;
-    else if (h.action === 'return') actionLabel = `<strong>${h.user_name}</strong> ➔ ${h.studio_name || 'Baza'} qaytardı`;
-    else if (h.action === 'kit_checkout') actionLabel = `<strong>${h.user_name}</strong> dəstlə götürdü (${h.note})`;
-    else if (h.action === 'damage_resolved') actionLabel = `<strong>${h.user_name}</strong> zədəni həll etdi`;
-    else actionLabel = `<strong>${h.user_name}</strong> qüsur qeyd etdi: ${h.note || ''}`;
-
     return `
-      <div style="background:var(--bg-surface); border-left:3px solid var(--orange); border-radius:0 12px 12px 0; padding:10px 14px; margin-bottom:6px; font-size:12px;">
-        <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
-          <span style="font-family:monospace; font-weight:800; color:var(--orange); font-size:10px;">${h.item_code || ''}</span>
-          <span style="font-size:10px; color:var(--text-muted);">${date} ${time}</span>
+      <div style="background:var(--bg-surface); border:1px solid var(--border-color); border-left:3px solid var(--orange); border-radius:0 12px 12px 0; padding:10px 14px; margin-bottom:8px; font-size:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <div>
+            <span class="gr-code-pill">${h.item_code || ''}</span>
+            <strong style="margin-left:4px;">${h.item_name || ''} ${h.unit_number ? '#' + String(h.unit_number).padStart(2, '0') : ''}</strong>
+          </div>
+          <span style="font-size:10px; color:var(--text-muted); font-weight:600;">${date} · ${time}</span>
         </div>
-        <div>${actionLabel}</div>
+        <div>${formatHistoryActionLabel(h)}</div>
       </div>
     `;
   }).join('');
@@ -1661,9 +1887,7 @@ function quickReturnFlow() {
   if (myItems.length === 1) {
     openReturnConfirmSheet(myItems[0].code);
   } else {
-    const shelf = document.getElementById('my-gear-shelf');
-    if (shelf) shelf.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    openReturnConfirmSheet(myItems[0].code);
+    openBulkReturnSheet();
   }
 }
 
@@ -1807,13 +2031,62 @@ function openGearDetails(itemCode) {
     actionsContainer.innerHTML = btns;
   }
 
-  // Hide delete button unless Admin
+  // Admin-only per-item history timeline & delete button
+  const isAdmin = CURRENT_USER?.role === 'ADMIN';
   const adminActions = document.getElementById('gd-admin-actions');
   if (adminActions) {
-    adminActions.style.display = (CURRENT_USER?.role === 'ADMIN') ? 'flex' : 'none';
+    adminActions.style.display = isAdmin ? 'flex' : 'none';
+  }
+
+  const histSection = document.getElementById('gd-history-section');
+  const histList = document.getElementById('gd-history-list');
+  const histCount = document.getElementById('gd-history-count');
+  if (histSection && histList) {
+    if (isAdmin) {
+      histSection.style.display = 'block';
+      histList.innerHTML = `<div style="font-size:11px; color:var(--text-muted); padding:6px 0;">⏳ Tarixçə yüklənir...</div>`;
+      if (histCount) histCount.textContent = '';
+      loadAdminItemHistory(itemCode);
+    } else {
+      histSection.style.display = 'none';
+      histList.innerHTML = '';
+    }
   }
 
   openSheet('sheet-gear-detail');
+}
+
+async function loadAdminItemHistory(itemCode) {
+  const histList = document.getElementById('gd-history-list');
+  const histCount = document.getElementById('gd-history-count');
+  if (!histList || CURRENT_USER?.role !== 'ADMIN') return;
+
+  try {
+    const res = await apiFetch(`/api/admin/item-history/${encodeURIComponent(itemCode)}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Tarixçə yüklənmədi');
+
+    const rows = data.history || [];
+    if (histCount) histCount.textContent = `${rows.length} qeyd`;
+    if (rows.length === 0) {
+      histList.innerHTML = `<div style="font-size:11px; color:var(--text-muted); padding:6px 0;">Bu avadanlıq üzrə hələlik əməliyyat qeydi yoxdur.</div>`;
+      return;
+    }
+
+    histList.innerHTML = rows.map(h => {
+      const dt = new Date(h.timestamp);
+      const dateStr = dt.toLocaleDateString('az-AZ', { day: 'numeric', month: 'short' });
+      const timeStr = dt.toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' });
+      return `
+        <div style="background:var(--bg-base); border:1px solid var(--border-color); border-left:3px solid var(--orange); border-radius:0 10px 10px 0; padding:8px 10px; font-size:11px;">
+          <div style="color:var(--text-muted); font-size:10px; font-weight:700; margin-bottom:2px;">🕒 ${dateStr} · ${timeStr}</div>
+          <div>${formatHistoryActionLabel(h)}</div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    histList.innerHTML = `<div style="font-size:11px; color:var(--red);">Xəta: ${err.message}</div>`;
+  }
 }
 
 async function confirmDeleteCurrentGear() {

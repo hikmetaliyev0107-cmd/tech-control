@@ -886,3 +886,94 @@ body {
 .filter-chip .cat-svg-icon, .filter-chip .cat-custom-icon { width: 17px; height: 17px; margin-right: 2px; vertical-align: -3px; }
 .gear-card-icon .cat-svg-icon, .gear-card-icon .cat-custom-icon { width: 28px; height: 28px; vertical-align: middle; }
 .emp-item-row .cat-svg-icon { width: 20px; height: 20px; vertical-align: middle; }
+
+/* ==================== BULK SELECT & RETURN BAR ==================== */
+.btn-bulk-toggle {
+  white-space: nowrap;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-highlight);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  transition: all 0.16s;
+}
+.btn-bulk-toggle.active {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: white;
+  box-shadow: 0 4px 14px var(--orange-glow);
+}
+
+.gear-tile.bulk-selected {
+  border: 2px solid var(--orange) !important;
+  background: var(--orange-bg) !important;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.16) !important;
+}
+
+.bulk-action-bar {
+  position: fixed;
+  bottom: calc(var(--nav-height) + var(--safe-bottom) + 18px);
+  left: 14px;
+  right: 14px;
+  max-width: 640px;
+  margin: 0 auto;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  border-radius: 18px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 250;
+  box-shadow: 0 14px 36px rgba(249, 115, 22, 0.42);
+  animation: slideUp 0.2s ease;
+}
+@media (min-width: 880px) {
+  .bulk-action-bar {
+    left: 262px;
+    bottom: 20px;
+  }
+}
+
+.bulk-confirm-btn {
+  background: #ffffff;
+  color: #ea580c;
+  border: none;
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.bulk-cancel-btn {
+  background: rgba(255, 255, 255, 0.22);
+  color: white;
+  border: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.bulk-ret-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-base);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.bulk-ret-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--green);
+  cursor: pointer;
+}
