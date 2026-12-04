@@ -259,11 +259,12 @@ function renderSplashUsersList() {
     container.innerHTML = STATE.users.map(u => {
       const lockBadge = u.has_password
         ? '<span class="splash-lock-tag" title="Şifrəli hesab">🔒</span>'
-        : '<span class="splash-lock-tag" style="color:var(--orange); font-weight:700;" title="İlk dəfə şifrə qoyulmalıdır">🆕</span>';
+        : '<span class="splash-lock-tag" title="İlk dəfə şifrə qoyulmalıdır">🆕</span>';
       return `
         <div class="user-select-row" onclick="loginUser('${u.id}')">
-          <div class="u-avatar-badge">${renderUserAvatar(u.avatar, 30)}</div>
-          <div style="font-weight:700;">${u.name} ${lockBadge}</div>
+          ${lockBadge}
+          <div class="u-avatar-badge">${renderUserAvatar(u.avatar, 42)}</div>
+          <div class="u-crew-name">${u.name}</div>
           <span class="u-role-pill ${getRoleBadgeClass(u.role)}">${u.role || 'OPERATOR'}</span>
         </div>
       `;
@@ -590,8 +591,16 @@ function renderCatalog() {
       actionBtn = `<button class="btn-transfer-touch" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">🤝 Təhvil Al</button>`;
     }
 
+    const statusClass = (item.condition === 'broken')
+      ? 'is-broken'
+      : isMine
+      ? 'is-mine'
+      : isAvail
+      ? 'is-avail'
+      : 'is-inuse';
+
     return `
-      <div class="gear-row ${isMine ? 'is-mine' : ''}" onclick="openGearDetails('${item.code}')">
+      <div class="gear-row ${statusClass}" onclick="openGearDetails('${item.code}')">
         <div class="gr-icon">${icon}</div>
         <div class="gr-info">
           <div class="gr-title">${item.name} #${String(item.unit_number).padStart(2, '0')}</div>

@@ -1128,6 +1128,13 @@ def get_apk_file():
     raise HTTPException(status_code=404, detail="APK faylı hazırda generasiya olunur")
 
 # Static files mounts with no-cache headers for instant updates
+@app.middleware("http")
+async def add_static_no_cache(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/") and (request.url.path.endswith(".css") or request.url.path.endswith(".js")):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return response
+
 app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
