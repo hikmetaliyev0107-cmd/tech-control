@@ -186,13 +186,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     AUTH_TOKEN = null;
   }
 
-  // Load backend state
+  // Show splash immediately with cached users while server syncs if not logged in
+  if (!CURRENT_USER || !AUTH_TOKEN) {
+    showSplash();
+  }
+
+  // Load backend state (20s timeout handles Render cold-start smoothly)
   await fetchAppState();
 
   if (CURRENT_USER && AUTH_TOKEN) {
     // Verify token on server so cached legacy sessions cannot bypass password check
     try {
-      const meRes = await fetchWithTimeout('/api/auth/me', { headers: { 'X-Auth-Token': AUTH_TOKEN } }, 9000);
+      const meRes = await fetchWithTimeout('/api/auth/me', { headers: { 'X-Auth-Token': AUTH_TOKEN } }, 12000);
       if (meRes.ok) {
         const meData = await meRes.json();
         CURRENT_USER = meData.user;
@@ -206,7 +211,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       enterMainApp();
     }
   } else {
-    showSplash();
+    renderSplashUsersList();
+    // If initial fetch failed (e.g. deploy restart), retry fast every 2.5s until loaded
+    if (!STATE.users || !STATE.users.length) {
+      const retryTimer = setInterval(async () => {
+        await fetchAppState();
+        if (STATE.users && STATE.users.length) {
+          clearInterval(retryTimer);
+          if (!CURRENT_USER && !pendingLoginUser) renderSplashUsersList();
+        }
+      }, 2500);
+    }
   }
 
   // Auto-sync every 7 seconds — only re-render DOM when data actually changed!
@@ -225,13 +240,18 @@ async function fetchAppState() {
   if (inFlightStateFetch) return inFlightStateFetch;
   inFlightStateFetch = (async () => {
     try {
-      const res = await fetchWithTimeout('/api/state?t=' + Date.now(), {}, 9000);
+      const res = await fetchWithTimeout('/api/state?t=' + Date.now(), {}, 20000);
       if (res.ok) {
         const nextState = await res.json();
         const nextSig = computeStateSignature(nextState);
         const changed = nextSig !== lastStateSignature;
         STATE = nextState;
         lastStateSignature = nextSig;
+        if (STATE.users && STATE.users.length) {
+          try {
+            localStorage.setItem('tc_cached_users', JSON.stringify(STATE.users));
+          } catch (e) {}
+        }
         if (CURRENT_USER && STATE.users && STATE.users.length) {
           const freshMe = STATE.users.find(u => u.id === CURRENT_USER.id);
           if (freshMe) {
@@ -282,8 +302,17 @@ function getRoleBadgeClass(role) {
 function renderSplashUsersList() {
   const container = document.getElementById('splash-users-container');
   if (!container) return;
-  if (STATE.users && STATE.users.length) {
-    container.innerHTML = STATE.users.map(u => {
+
+  let users = (STATE.users && STATE.users.length) ? STATE.users : null;
+  if (!users) {
+    try {
+      const cached = localStorage.getItem('tc_cached_users');
+      if (cached) users = JSON.parse(cached);
+    } catch (e) {}
+  }
+
+  if (users && users.length) {
+    container.innerHTML = users.map(u => {
       const lockBadge = u.has_password
         ? '<span class="splash-lock-tag" title="Şifrəli hesab">🔒</span>'
         : '<span class="splash-lock-tag" title="İlk dəfə şifrə qoyulmalıdır">🆕</span>';
@@ -296,7 +325,20 @@ function renderSplashUsersList() {
         </div>
       `;
     }).join('');
+  } else {
+    container.innerHTML = `
+      <div style="grid-column: 1 / -1; text-align: center; padding: 20px; color: var(--text-muted); font-size: 13px;">
+        <div style="margin-bottom: 10px;">⏳ Serverlə əlaqə qurulur...</div>
+        <button type="button" class="btn-upload-avatar" onclick="manualRetrySplash()">🔄 Yenidən Yüklə</button>
+      </div>
+    `;
   }
+}
+
+async function manualRetrySplash() {
+  showToast("Server yoxlanılır...", "success");
+  await fetchAppState();
+  renderSplashUsersList();
 }
 
 function showSplash() {
@@ -308,7 +350,13 @@ function showSplash() {
 }
 
 function loginUser(userId) {
-  const user = STATE.users && STATE.users.find(u => u.id === userId);
+  let user = STATE.users && STATE.users.find(u => u.id === userId);
+  if (!user) {
+    try {
+      const cached = JSON.parse(localStorage.getItem('tc_cached_users') || '[]');
+      user = cached.find(u => u.id === userId);
+    } catch (e) {}
+  }
   if (!user) {
     showToast("İstifadəçi məlumatları yüklənir, gözləyin...", "warn");
     return;
