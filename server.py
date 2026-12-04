@@ -47,17 +47,17 @@ def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=20.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA journal_mode = WAL;")
-    conn.execute("PRAGMA synchronous = NORMAL;")
     return conn
 
 def init_migrations():
-    """Safely ensure auth columns & sessions table exist on existing databases."""
+    """Safely ensure auth columns, WAL mode & sessions table exist on existing databases."""
     if not os.path.exists(DB_PATH):
         return
     conn = get_db()
     c = conn.cursor()
     try:
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
         cols = [r[1] for r in c.execute("PRAGMA table_info(users)").fetchall()]
         if "password_hash" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN password_hash TEXT DEFAULT ''")

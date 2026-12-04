@@ -1,18 +1,30 @@
-// Tech Control Service Worker — enables full standalone mobile app installation (PWA)
-const CACHE_NAME = 'tech-control-v6';
+// Tech Control Service Worker v9 — lightweight & safe (never blocks API or fonts)
+const CACHE_NAME = 'tech-control-v9';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.map((k) => (k !== CACHE_NAME ? caches.delete(k) : null))))
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener('fetch', (event) => {
-  // Network-first pass-through so inventory and live actions are always up to date
-  if (event.request.method !== 'GET') return;
-  event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
-  );
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  // Never intercept cross-origin requests (e.g. Google Fonts) or API calls
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req).catch(() => new Response('<h2>İnternet bağlantısı yoxdur. Zəhmət olmasa yenidən yoxlayın.</h2>', {
+        status: 503,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' }
+      }))
+    );
+  }
 });

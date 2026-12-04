@@ -144,6 +144,27 @@ function compressImageFile(file, maxDim = 1280) {
   });
 }
 
+let inFlightStateFetch = null;
+let lastStateSignature = '';
+
+function computeStateSignature(st) {
+  if (!st) return '';
+  const uSig = (st.users || []).map(u => `${u.id}:${u.name}:${u.role}:${u.avatar}:${u.has_password ? 1 : 0}`).join('|');
+  const iSig = (st.items || []).map(i => `${i.code}:${i.status}:${i.current_holder_id || ''}:${i.condition}`).join('|');
+  const hTop = (st.history && st.history[0]) ? st.history[0].id : '';
+  return `${st.stats?.available}:${st.stats?.in_use}:${st.stats?.damaged}:${(st.kits || []).length}:${(st.damages || []).length}:${hTop}::${uSig}::${iSig}`;
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   // Load saved theme
   const savedTheme = localStorage.getItem('tc_theme') || 'dark';
@@ -171,7 +192,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (CURRENT_USER && AUTH_TOKEN) {
     // Verify token on server so cached legacy sessions cannot bypass password check
     try {
-      const meRes = await fetch('/api/auth/me', { headers: { 'X-Auth-Token': AUTH_TOKEN } });
+      const meRes = await fetchWithTimeout('/api/auth/me', { headers: { 'X-Auth-Token': AUTH_TOKEN } }, 9000);
       if (meRes.ok) {
         const meData = await meRes.json();
         CURRENT_USER = meData.user;
@@ -181,23 +202,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         forceRelogin();
       }
     } catch (e) {
-      // Offline fallback if cached user exists
+      // Offline / slow network fallback if cached user exists
       enterMainApp();
     }
   } else {
     showSplash();
   }
 
-  // Auto-sync every 7 seconds (also syncs CURRENT_USER role/avatar changes!)
+  // Auto-sync every 7 seconds — only re-render DOM when data actually changed!
   setInterval(async () => {
-    await fetchAppState();
-    if (CURRENT_USER && STATE.users && STATE.users.length) {
-      const freshMe = STATE.users.find(u => u.id === CURRENT_USER.id);
-      if (freshMe) {
-        CURRENT_USER = freshMe;
-        localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
-      }
-    }
+    const changed = await fetchAppState();
+    if (!changed) return;
     if (CURRENT_USER) {
       renderAllViews();
     } else if (document.getElementById('splash')?.style.display !== 'none' && !pendingLoginUser) {
@@ -207,21 +222,33 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 async function fetchAppState() {
-  try {
-    const res = await fetch('/api/state?t=' + Date.now());
-    if (res.ok) {
-      STATE = await res.json();
-      if (CURRENT_USER && STATE.users && STATE.users.length) {
-        const freshMe = STATE.users.find(u => u.id === CURRENT_USER.id);
-        if (freshMe) {
-          CURRENT_USER = freshMe;
-          localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+  if (inFlightStateFetch) return inFlightStateFetch;
+  inFlightStateFetch = (async () => {
+    try {
+      const res = await fetchWithTimeout('/api/state?t=' + Date.now(), {}, 9000);
+      if (res.ok) {
+        const nextState = await res.json();
+        const nextSig = computeStateSignature(nextState);
+        const changed = nextSig !== lastStateSignature;
+        STATE = nextState;
+        lastStateSignature = nextSig;
+        if (CURRENT_USER && STATE.users && STATE.users.length) {
+          const freshMe = STATE.users.find(u => u.id === CURRENT_USER.id);
+          if (freshMe) {
+            CURRENT_USER = freshMe;
+            localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
+          }
         }
+        return changed;
       }
+    } catch(err) {
+      console.warn("Server offline/slow:", err);
+    } finally {
+      inFlightStateFetch = null;
     }
-  } catch(err) {
-    console.warn("Server offline/slow:", err);
-  }
+    return false;
+  })();
+  return inFlightStateFetch;
 }
 
 // ==================== USER LOGIN & SPLASH ====================
