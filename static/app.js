@@ -179,11 +179,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   const savedUser = localStorage.getItem('tc_user');
   if (savedUser && AUTH_TOKEN) {
     try {
-      CURRENT_USER = JSON.parse(savedUser);
+      const parsed = JSON.parse(savedUser);
+      CURRENT_USER = (parsed && parsed.id) ? parsed : null;
     } catch(e) {
       CURRENT_USER = null;
     }
-  } else {
+  }
+  if (!CURRENT_USER || !AUTH_TOKEN) {
     localStorage.removeItem('tc_user');
     localStorage.removeItem('tc_token');
     CURRENT_USER = null;
@@ -193,28 +195,58 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Show splash immediately with cached users while server syncs if not logged in
   if (!CURRENT_USER || !AUTH_TOKEN) {
     showSplash();
+  } else {
+    const splashContainer = document.getElementById('splash-users-container');
+    if (splashContainer) {
+      splashContainer.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 24px; color: var(--text-muted); font-size: 13px;">🔄 Sessiya yoxlanılır...</div>`;
+    }
   }
 
-  // Load backend state (20s timeout handles Render cold-start smoothly)
-  await fetchAppState();
-
   if (CURRENT_USER && AUTH_TOKEN) {
-    // Verify token on server so cached legacy sessions cannot bypass password check
+    // Load state and verify session token in parallel so cold-start doesn't wait twice
+    let meRes = null;
     try {
-      const meRes = await fetchWithTimeout('/api/auth/me', { headers: { 'X-Auth-Token': AUTH_TOKEN } }, 12000);
-      if (meRes.ok) {
+      const results = await Promise.allSettled([
+        fetchAppState(),
+        fetchWithTimeout('/api/auth/me', { headers: { 'X-Auth-Token': AUTH_TOKEN } }, 20000)
+      ]);
+      if (results[1].status === 'fulfilled') {
+        meRes = results[1].value;
+      }
+    } catch (e) {
+      meRes = null;
+    }
+
+    if (meRes && meRes.ok) {
+      try {
         const meData = await meRes.json();
         CURRENT_USER = meData.user;
         localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
-        enterMainApp();
-      } else {
-        forceRelogin();
-      }
-    } catch (e) {
-      // Offline / slow network fallback if cached user exists
+      } catch (e) {}
       enterMainApp();
+    } else if (meRes && (meRes.status === 401 || meRes.status === 403 || meRes.status === 404)) {
+      forceRelogin();
+    } else {
+      // Slow Render wake-up / offline fallback: enter app & keep syncing + verify session
+      enterMainApp();
+      const wakeTimer = setInterval(async () => {
+        await fetchAppState();
+        if (STATE.users && STATE.users.length) {
+          clearInterval(wakeTimer);
+          try {
+            const checkRes = await fetchWithTimeout('/api/auth/me', { headers: { 'X-Auth-Token': AUTH_TOKEN } }, 10000);
+            if (!checkRes.ok) {
+              forceRelogin("Sessiya bitdi — zəhmət olmasa şifrənizlə daxil olun");
+              return;
+            }
+          } catch (e) {}
+          renderAllViews();
+        }
+      }, 2500);
     }
   } else {
+    // Load backend state (20s timeout handles Render cold-start smoothly)
+    await fetchAppState();
     renderSplashUsersList();
     // If initial fetch failed (e.g. deploy restart), retry fast every 2.5s until loaded
     if (!STATE.users || !STATE.users.length) {
@@ -462,7 +494,12 @@ async function submitSplashAuth() {
 }
 
 function enterMainApp() {
-  document.getElementById('main-app').classList.remove('hidden');
+  const splash = document.getElementById('splash');
+  if (splash) {
+    splash.classList.add('out');
+    splash.style.display = 'none';
+  }
+  document.getElementById('main-app')?.classList.remove('hidden');
   updateUserHeader();
   renderAllViews();
 }
