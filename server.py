@@ -68,6 +68,22 @@ def init_migrations():
                 created_at TEXT NOT NULL
             )
         """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id TEXT PRIMARY KEY,
+                channel TEXT NOT NULL DEFAULT 'general',
+                sender_id TEXT NOT NULL,
+                sender_name TEXT NOT NULL,
+                sender_role TEXT DEFAULT 'OPERATOR',
+                sender_avatar TEXT DEFAULT '👤',
+                message TEXT DEFAULT '',
+                photo_url TEXT,
+                item_code TEXT,
+                item_name TEXT,
+                created_at TEXT NOT NULL
+            )
+        """)
+        c.execute("CREATE INDEX IF NOT EXISTS idx_chat_channel_time ON chat_messages (channel, created_at)")
         conn.commit()
     finally:
         conn.close()
@@ -207,6 +223,13 @@ class BulkReturnReq(BaseModel):
 class BulkHandoverReq(BaseModel):
     item_codes: List[str]
     note: Optional[str] = ""
+
+class SendChatReq(BaseModel):
+    channel: str = "general"
+    message: Optional[str] = ""
+    photo_url: Optional[str] = None
+    item_code: Optional[str] = None
+    item_name: Optional[str] = None
 
 # ==================== AUTHENTICATION API ====================
 
@@ -393,6 +416,30 @@ def get_state(x_auth_token: Optional[str] = Header(None)):
     in_use_count = sum(1 for i in items if i["status"] == "in_use")
     available_count = sum(1 for i in items if i["status"] == "available")
     damaged_count = sum(1 for d in damages if not d["resolved"])
+
+    chat_meta = None
+    if auth_user:
+        uid = auth_user["id"]
+        c.execute("""
+            SELECT id, channel, sender_id, created_at
+            FROM chat_messages
+            WHERE channel = 'general' OR channel LIKE ? OR channel LIKE ?
+            ORDER BY created_at DESC
+            LIMIT 1
+        """, (f"dm:{uid}:%", f"dm:%:{uid}"))
+        latest_chat = c.fetchone()
+        c.execute("""
+            SELECT COUNT(*) FROM chat_messages
+            WHERE channel = 'general' OR channel LIKE ? OR channel LIKE ?
+        """, (f"dm:{uid}:%", f"dm:%:{uid}"))
+        total_chat = c.fetchone()[0]
+        chat_meta = {
+            "total": total_chat,
+            "latest_id": latest_chat["id"] if latest_chat else "",
+            "latest_at": latest_chat["created_at"] if latest_chat else "",
+            "latest_sender_id": latest_chat["sender_id"] if latest_chat else "",
+            "latest_channel": latest_chat["channel"] if latest_chat else ""
+        }
     
     conn.close()
     
@@ -403,6 +450,7 @@ def get_state(x_auth_token: Optional[str] = Header(None)):
         "kits": kits,
         "damages": damages,
         "history": history,
+        "chat_meta": chat_meta,
         "stats": {
             "total": total_items,
             "in_use": in_use_count,
@@ -1312,6 +1360,134 @@ def export_backup(token: Optional[str] = None, x_auth_token: Optional[str] = Hea
             conn.close()
         return FileResponse(DB_PATH, filename="tech_control_backup.db")
     raise HTTPException(status_code=404, detail="Baza tapılmadı")
+
+# ==================== TEAM & DIRECT CHAT ====================
+
+def _normalize_chat_channel(channel: str, user_id: str) -> str:
+    ch = (channel or "general").strip()
+    if ch == "general":
+        return "general"
+    if ch.startswith("dm:"):
+        parts = ch.split(":")
+        if len(parts) == 3 and parts[1] and parts[2] and parts[1] != parts[2]:
+            if user_id not in (parts[1], parts[2]):
+                raise HTTPException(status_code=403, detail="Başqa şəxsi söhbətə giriş icazəniz yoxdur")
+            pair = sorted([parts[1], parts[2]])
+            return f"dm:{pair[0]}:{pair[1]}"
+    raise HTTPException(status_code=400, detail="Yanlış çat kanalı")
+
+@app.get("/api/chat")
+def get_chat_messages(channel: str = "general", limit: int = 80, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    norm_ch = _normalize_chat_channel(channel, auth_user["id"])
+    safe_limit = max(1, min(int(limit or 80), 200))
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        rows = c.execute("""
+            SELECT * FROM (
+                SELECT * FROM chat_messages
+                WHERE channel = ?
+                ORDER BY created_at DESC
+                LIMIT ?
+            ) ORDER BY created_at ASC
+        """, (norm_ch, safe_limit)).fetchall()
+
+        uid = auth_user["id"]
+        chan_rows = c.execute("""
+            SELECT channel, COUNT(*) AS cnt, MAX(created_at) AS last_at, MAX(id) AS last_id
+            FROM chat_messages
+            WHERE channel = 'general' OR channel LIKE ? OR channel LIKE ?
+            GROUP BY channel
+        """, (f"dm:{uid}:%", f"dm:%:{uid}")).fetchall()
+
+        return {
+            "success": True,
+            "channel": norm_ch,
+            "messages": [dict(r) for r in rows],
+            "channels_meta": {r["channel"]: {"count": r["cnt"], "last_at": r["last_at"], "last_id": r["last_id"]} for r in chan_rows}
+        }
+    finally:
+        conn.close()
+
+@app.post("/api/chat/send")
+def send_chat_message(req: SendChatReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    norm_ch = _normalize_chat_channel(req.channel, auth_user["id"])
+    text = (req.message or "").strip()
+    photo_url = (req.photo_url or "").strip() or None
+    item_code = (req.item_code or "").strip() or None
+    item_name = (req.item_name or "").strip() or None
+
+    if not text and not photo_url and not item_code:
+        raise HTTPException(status_code=400, detail="Boş mesaj göndərmək olmaz")
+    if len(text) > 1500:
+        raise HTTPException(status_code=400, detail="Mesaj çox uzundur (maksimum 1500 simvol)")
+
+    conn = get_db()
+    c = conn.cursor()
+    now = datetime.now().isoformat()
+    msg_id = f"msg_{uuid.uuid4().hex[:12]}"
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        if item_code and not item_name:
+            row = c.execute("SELECT name, unit_number FROM items WHERE code = ?", (item_code,)).fetchone()
+            if row:
+                item_name = f"{row['name']} #{row['unit_number']:02d}"
+        c.execute("""
+            INSERT INTO chat_messages (
+                id, channel, sender_id, sender_name, sender_role, sender_avatar,
+                message, photo_url, item_code, item_name, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            msg_id, norm_ch, auth_user["id"], auth_user["name"],
+            auth_user.get("role") or "OPERATOR", auth_user.get("avatar") or "👤",
+            text, photo_url, item_code, item_name, now
+        ))
+        conn.commit()
+        created = {
+            "id": msg_id,
+            "channel": norm_ch,
+            "sender_id": auth_user["id"],
+            "sender_name": auth_user["name"],
+            "sender_role": auth_user.get("role") or "OPERATOR",
+            "sender_avatar": auth_user.get("avatar") or "👤",
+            "message": text,
+            "photo_url": photo_url,
+            "item_code": item_code,
+            "item_name": item_name,
+            "created_at": now
+        }
+        return {"success": True, "message_obj": created}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.post("/api/chat/delete/{msg_id}")
+def delete_chat_message(msg_id: str, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute("SELECT * FROM chat_messages WHERE id = ?", (msg_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Mesaj tapılmadı")
+        if row["sender_id"] != auth_user["id"] and auth_user.get("role") != "ADMIN":
+            raise HTTPException(status_code=403, detail="Yalnız öz mesajınızı və ya Admin mesajları silə bilər")
+        c.execute("DELETE FROM chat_messages WHERE id = ?", (msg_id,))
+        conn.commit()
+        return {"success": True, "deleted_id": msg_id}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
 
 # ==================== APK DOWNLOAD & INSTALL PAGE ====================
 

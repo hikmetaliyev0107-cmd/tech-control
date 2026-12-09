@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=12.0">
+  <link rel="stylesheet" href="/static/style.css?v=13.0">
 </head>
 <body data-theme="light">
 
@@ -99,6 +99,10 @@
       </div>
 
       <div class="header-actions">
+        <button type="button" class="theme-toggle-btn chat-hdr-btn" onclick="openChatTab()" title="Komanda Çatı">
+          💬
+          <span id="hdr-chat-badge" class="chat-unread-dot hidden"></span>
+        </button>
         <button class="theme-toggle-btn" onclick="toggleTheme()" title="Temanı Dəyiş">🌓</button>
         <a href="/download" class="theme-toggle-btn" title="APK Yüklə" style="text-decoration: none;">📲</a>
       </div>
@@ -241,6 +245,37 @@
         </div>
       </section>
 
+      <!-- ==================== TAB 5B: KOMANDA ÇATI ==================== -->
+      <section id="tab-chat" class="tab-pane">
+        <div class="chat-shell">
+          <div class="chat-top-bar">
+            <div>
+              <div id="chat-channel-title" style="font-size: 15px; font-weight: 900;">🌐 Ümumi Komanda Çatı</div>
+              <div id="chat-channel-sub" style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Bütün studiya heyəti ilə canlı yazışma</div>
+            </div>
+            <button type="button" class="btn-upload-avatar" style="padding: 6px 10px; font-size: 11px;" onclick="loadChatMessages(true)">🔄 Yenilə</button>
+          </div>
+
+          <div id="chat-channels-bar" class="chat-channels-bar">
+            <!-- Rendered dynamically -->
+          </div>
+
+          <div id="chat-messages-box" class="chat-messages-box">
+            <div style="text-align:center; padding:30px; color:var(--text-muted); font-size:13px;">⏳ Mesajlar yüklənir...</div>
+          </div>
+
+          <div id="chat-attach-preview" class="chat-attach-preview hidden"></div>
+
+          <div class="chat-composer">
+            <input type="file" id="chat-photo-input" accept="image/*" class="hidden" onchange="handleChatPhotoSelect(this)">
+            <button type="button" class="chat-tool-btn" onclick="document.getElementById('chat-photo-input').click()" title="Şəkil göndər">📷</button>
+            <button type="button" class="chat-tool-btn" onclick="openChatGearPicker()" title="Avadanlıq əlavə et">📦</button>
+            <input type="text" id="chat-message-input" class="chat-text-input" placeholder="Mesaj yazın..." maxlength="1500" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendChatMessage(); }">
+            <button type="button" id="chat-send-btn" class="chat-send-btn" onclick="sendChatMessage()" title="Göndər">➤</button>
+          </div>
+        </div>
+      </section>
+
       <!-- ==================== TAB 6: TARİXÇƏ (YALNIZ ADMIN) ==================== -->
       <section id="tab-history" class="tab-pane">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -317,6 +352,10 @@
       <div class="nav-tab-btn" data-tab="damages" onclick="switchNavTab('damages')">
         <div class="nav-tab-icon">⚠️</div>
         <div class="nav-tab-label">Zədə</div>
+      </div>
+      <div class="nav-tab-btn" id="nav-btn-chat" data-tab="chat" onclick="openChatTab()" style="position:relative;">
+        <div class="nav-tab-icon">💬<span id="nav-chat-badge" class="nav-badge hidden"></span></div>
+        <div class="nav-tab-label">Çat</div>
       </div>
       <div class="nav-tab-btn" id="nav-btn-admin" data-tab="admin" onclick="switchNavTab('admin')">
         <div class="nav-tab-icon">⚙️</div>
@@ -698,6 +737,20 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=12.0"></script>
+  <!-- SHEET: CHAT ATTACH GEAR PICKER -->
+  <div id="sheet-chat-gear" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="font-size: 17px; font-weight: 900; margin-bottom: 10px;">📦 Çata Avadanlıq Əlavə Et</div>
+      <div class="search-wrapper">
+        <span class="search-icon-pos">🔍</span>
+        <input type="text" id="chat-gear-search" class="search-input" placeholder="Avadanlıq adı və ya kodu axtar..." oninput="renderChatGearPickerList()">
+      </div>
+      <div id="chat-gear-picker-list" style="max-height: 45vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px;"></div>
+      <button class="sheet-btn outline" onclick="closeAllSheets()">Bağla</button>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=13.0"></script>
 </body>
 </html>

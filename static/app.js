@@ -154,7 +154,8 @@ function computeStateSignature(st) {
   const uSig = (st.users || []).map(u => `${u.id}:${u.name}:${u.role}:${u.avatar}:${u.has_password ? 1 : 0}`).join('|');
   const iSig = (st.items || []).map(i => `${i.code}:${i.status}:${i.current_holder_id || ''}:${i.condition}`).join('|');
   const hTop = (st.history && st.history[0]) ? st.history[0].id : '';
-  return `${st.stats?.available}:${st.stats?.in_use}:${st.stats?.damaged}:${(st.kits || []).length}:${(st.damages || []).length}:${hTop}::${uSig}::${iSig}`;
+  const cMeta = st.chat_meta ? `${st.chat_meta.total}:${st.chat_meta.latest_id}` : '';
+  return `${st.stats?.available}:${st.stats?.in_use}:${st.stats?.damaged}:${(st.kits || []).length}:${(st.damages || []).length}:${hTop}:${cMeta}::${uSig}::${iSig}`;
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
@@ -263,13 +264,21 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Auto-sync every 7 seconds — only re-render DOM when data actually changed!
   setInterval(async () => {
     const changed = await fetchAppState();
-    if (!changed) return;
-    if (CURRENT_USER) {
-      renderAllViews();
-    } else if (document.getElementById('splash')?.style.display !== 'none' && !pendingLoginUser) {
-      renderSplashUsersList();
+    if (changed) {
+      if (CURRENT_USER) {
+        renderAllViews();
+      } else if (document.getElementById('splash')?.style.display !== 'none' && !pendingLoginUser) {
+        renderSplashUsersList();
+      }
     }
   }, 7000);
+
+  // Fast 3s refresh only while user actively views the Chat tab
+  setInterval(() => {
+    if (CURRENT_USER && document.getElementById('tab-chat')?.classList.contains('active')) {
+      loadChatMessages(false);
+    }
+  }, 3000);
 });
 
 async function fetchAppState() {
@@ -536,6 +545,11 @@ function renderAllViews() {
   renderDamagesView();
   renderHistoryView();
   populateDropdowns();
+  updateChatBadges();
+  if (document.getElementById('tab-chat')?.classList.contains('active')) {
+    renderChatChannelsBar();
+    loadChatMessages(false);
+  }
 }
 
 function renderStatsStrip() {
@@ -1003,10 +1017,11 @@ function renderPeopleView() {
       <div class="employee-card">
         <div class="emp-header">
           <div class="emp-ava">${renderUserAvatar(user.avatar, 36)}</div>
-          <div>
+          <div style="flex:1; min-width:0;">
             <div class="emp-name">${user.name} ${isMe ? '<span style="color:var(--orange); font-size:12px;">(Siz)</span>' : ''}</div>
             <span class="u-role-pill ${getRoleBadgeClass(user.role)}">${user.role || 'OPERATOR'}</span>
           </div>
+          ${!isMe ? `<button type="button" class="btn-upload-avatar" style="padding:5px 9px; font-size:11px; margin-right:6px;" onclick="openDirectChatWith('${user.id}')">💬 Yaz</button>` : ''}
           <div class="emp-gear-count">${userGear.length} ədəd</div>
         </div>
         <div class="emp-items-grid">
@@ -2220,4 +2235,373 @@ function renderManageGearList() {
 
 function filterManageGearList() {
   renderManageGearList();
+}
+
+// ==================== TEAM & DIRECT CHAT (v13.0) ====================
+
+let activeChatChannel = 'general';
+let chatMessagesCache = [];
+let chatChannelMetaCache = {};
+let pendingChatPhotoFile = null;
+let pendingChatPhotoPreviewUrl = null;
+let pendingChatGear = null; // { code, name }
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getDmChannelId(uidA, uidB) {
+  const pair = [uidA, uidB].sort();
+  return `dm:${pair[0]}:${pair[1]}`;
+}
+
+function getSeenMap() {
+  try {
+    return JSON.parse(localStorage.getItem('tc_chat_seen_map') || '{}');
+  } catch (e) {
+    return {};
+  }
+}
+
+function markChannelSeen(channel, lastId) {
+  const seen = getSeenMap();
+  if (lastId) seen[channel] = lastId;
+  if (STATE.chat_meta && STATE.chat_meta.latest_id) {
+    seen.__global_latest = STATE.chat_meta.latest_id;
+  }
+  try {
+    localStorage.setItem('tc_chat_seen_map', JSON.stringify(seen));
+  } catch (e) {}
+  updateChatBadges();
+}
+
+function updateChatBadges() {
+  const hdrDot = document.getElementById('hdr-chat-badge');
+  const navBadge = document.getElementById('nav-chat-badge');
+  if (!hdrDot || !navBadge || !CURRENT_USER) return;
+
+  const meta = STATE.chat_meta;
+  const chatOpen = document.getElementById('tab-chat')?.classList.contains('active');
+  const seen = getSeenMap();
+
+  const hasUnread = Boolean(
+    meta &&
+    meta.latest_id &&
+    meta.latest_sender_id !== CURRENT_USER.id &&
+    seen.__global_latest !== meta.latest_id &&
+    !chatOpen
+  );
+
+  if (hasUnread) {
+    hdrDot.classList.remove('hidden');
+    navBadge.textContent = '1';
+    navBadge.classList.remove('hidden');
+  } else {
+    hdrDot.classList.add('hidden');
+    navBadge.classList.add('hidden');
+  }
+}
+
+function openChatTab(channel) {
+  if (channel) activeChatChannel = channel;
+  switchNavTab('chat');
+  updateChatHeaderTitle();
+  renderChatChannelsBar();
+  loadChatMessages(true);
+}
+
+function openDirectChatWith(userId) {
+  if (!CURRENT_USER || !userId || userId === CURRENT_USER.id) {
+    openChatTab('general');
+    return;
+  }
+  openChatTab(getDmChannelId(CURRENT_USER.id, userId));
+}
+
+function selectChatChannel(channel) {
+  activeChatChannel = channel || 'general';
+  updateChatHeaderTitle();
+  renderChatChannelsBar();
+  loadChatMessages(true);
+}
+
+function updateChatHeaderTitle() {
+  const titleEl = document.getElementById('chat-channel-title');
+  const subEl = document.getElementById('chat-channel-sub');
+  if (!titleEl || !subEl) return;
+
+  if (activeChatChannel === 'general') {
+    titleEl.textContent = '🌐 Ümumi Komanda Çatı';
+    subEl.textContent = 'Bütün studiya heyəti ilə canlı yazışma';
+    return;
+  }
+  if (activeChatChannel.startsWith('dm:') && CURRENT_USER) {
+    const parts = activeChatChannel.split(':');
+    const otherId = parts[1] === CURRENT_USER.id ? parts[2] : parts[1];
+    const other = (STATE.users || []).find(u => u.id === otherId);
+    titleEl.textContent = other ? `💬 ${other.name}` : '💬 Şəxsi Söhbət';
+    subEl.textContent = other ? `${other.role || 'OPERATOR'} ilə şəxsi yazışma` : 'Şəxsi kanal';
+  }
+}
+
+function renderChatChannelsBar() {
+  const bar = document.getElementById('chat-channels-bar');
+  if (!bar || !CURRENT_USER) return;
+
+  const seen = getSeenMap();
+  const genMeta = chatChannelMetaCache['general'];
+  const genUnread = genMeta && genMeta.last_id && seen['general'] !== genMeta.last_id && activeChatChannel !== 'general';
+
+  let html = `
+    <button type="button" class="chat-ch-pill ${activeChatChannel === 'general' ? 'active' : ''}" onclick="selectChatChannel('general')">
+      🌐 Ümumi ${genMeta?.count ? `(${genMeta.count})` : ''}
+      ${genUnread ? '<span class="chat-ch-dot"></span>' : ''}
+    </button>
+  `;
+
+  (STATE.users || []).forEach(u => {
+    if (u.id === CURRENT_USER.id) return;
+    const ch = getDmChannelId(CURRENT_USER.id, u.id);
+    const meta = chatChannelMetaCache[ch];
+    const unread = meta && meta.last_id && seen[ch] !== meta.last_id && activeChatChannel !== ch;
+    const shortName = escapeHtml(u.name.split(' ')[0]);
+    html += `
+      <button type="button" class="chat-ch-pill ${activeChatChannel === ch ? 'active' : ''}" onclick="selectChatChannel('${ch}')">
+        <span>${renderUserAvatar(u.avatar, 16)}</span>
+        <span>${shortName}</span>
+        ${unread ? '<span class="chat-ch-dot"></span>' : ''}
+      </button>
+    `;
+  });
+
+  bar.innerHTML = html;
+}
+
+async function loadChatMessages(scrollToBottom = false) {
+  const box = document.getElementById('chat-messages-box');
+  if (!box || !CURRENT_USER) return;
+
+  try {
+    const res = await apiFetch(`/api/chat?channel=${encodeURIComponent(activeChatChannel)}&limit=80`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const msgs = data.messages || [];
+    chatChannelMetaCache = data.channels_meta || {};
+
+    const prevLastId = chatMessagesCache.length ? chatMessagesCache[chatMessagesCache.length - 1].id : '';
+    const newLastId = msgs.length ? msgs[msgs.length - 1].id : '';
+    const changed = msgs.length !== chatMessagesCache.length || prevLastId !== newLastId;
+    chatMessagesCache = msgs;
+
+    markChannelSeen(activeChatChannel, newLastId);
+    renderChatChannelsBar();
+
+    if (!changed && !scrollToBottom) return;
+
+    if (msgs.length === 0) {
+      box.innerHTML = `
+        <div style="text-align:center; padding:36px 16px; color:var(--text-muted); font-size:13px;">
+          <div style="font-size:28px; margin-bottom:6px;">💬</div>
+          Hələlik mesaj yoxdur. İlk mesajı siz yazın!
+        </div>
+      `;
+      return;
+    }
+
+    const isAdmin = CURRENT_USER.role === 'ADMIN';
+    const wasNearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 80;
+
+    box.innerHTML = msgs.map(m => {
+      const isMine = m.sender_id === CURRENT_USER.id;
+      const dt = new Date(m.created_at);
+      const timeStr = isNaN(dt.getTime()) ? '' : dt.toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' });
+      const dateStr = isNaN(dt.getTime()) ? '' : dt.toLocaleDateString('az-AZ', { day: 'numeric', month: 'short' });
+      const canDel = isMine || isAdmin;
+
+      const textHtml = m.message ? `<div class="chat-msg-text">${escapeHtml(m.message)}</div>` : '';
+      const photoHtml = m.photo_url ? `<img src="${escapeHtml(m.photo_url)}" class="chat-photo-img" alt="şəkil" onclick="window.open('${escapeHtml(m.photo_url)}', '_blank')">` : '';
+      const gearHtml = m.item_code
+        ? `<div class="chat-gear-tag" onclick="openGearDetails('${escapeHtml(m.item_code)}')">📦 ${escapeHtml(m.item_name || m.item_code)} · <span style="font-family:monospace;">${escapeHtml(m.item_code)}</span></div>`
+        : '';
+
+      return `
+        <div class="chat-msg-row ${isMine ? 'mine' : 'theirs'}">
+          <div class="chat-msg-ava">${renderUserAvatar(m.sender_avatar, 30)}</div>
+          <div class="chat-bubble">
+            <div class="chat-msg-meta">
+              <span>${escapeHtml(m.sender_name)}</span>
+              <span>· ${escapeHtml(m.sender_role || '')}</span>
+            </div>
+            ${textHtml}
+            ${photoHtml}
+            ${gearHtml}
+            <div class="chat-msg-time">
+              <span>${dateStr} ${timeStr}</span>
+              ${canDel ? `<button type="button" class="chat-del-btn" onclick="deleteChatMessage('${m.id}')" title="Mesajı sil">🗑️</button>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    if (scrollToBottom || wasNearBottom || prevLastId !== newLastId) {
+      box.scrollTop = box.scrollHeight;
+    }
+  } catch (e) {
+    console.warn('Chat fetch err:', e);
+  }
+}
+
+function handleChatPhotoSelect(input) {
+  const file = input?.files && input.files[0];
+  if (!file) return;
+  pendingChatPhotoFile = file;
+  if (pendingChatPhotoPreviewUrl) URL.revokeObjectURL(pendingChatPhotoPreviewUrl);
+  pendingChatPhotoPreviewUrl = URL.createObjectURL(file);
+  renderChatAttachPreview();
+}
+
+function openChatGearPicker() {
+  const inp = document.getElementById('chat-gear-search');
+  if (inp) inp.value = '';
+  renderChatGearPickerList();
+  openSheet('sheet-chat-gear');
+}
+
+function renderChatGearPickerList() {
+  const listEl = document.getElementById('chat-gear-picker-list');
+  if (!listEl) return;
+  const q = (document.getElementById('chat-gear-search')?.value || '').toLowerCase().trim();
+  let items = STATE.items || [];
+  if (q) {
+    items = items.filter(i => i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q));
+  }
+  listEl.innerHTML = items.slice(0, 40).map(item => {
+    const icon = CATEGORY_ICONS[item.category] || '📦';
+    const holder = item.current_holder_id ? (STATE.users || []).find(u => u.id === item.current_holder_id) : null;
+    const st = item.status === 'available' ? 'Anbarda' : (holder ? holder.name : 'İstifadədə');
+    return `
+      <div class="bulk-ret-row" onclick="attachChatGear('${escapeHtml(item.code)}')">
+        <span style="font-size:20px;">${icon}</span>
+        <div style="flex:1; min-width:0;">
+          <div style="font-size:13px; font-weight:800;">${escapeHtml(item.name)} #${String(item.unit_number).padStart(2, '0')}</div>
+          <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(item.code)} · ${escapeHtml(st)}</div>
+        </div>
+        <span style="color:var(--orange); font-weight:800; font-size:12px;">Seç</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function attachChatGear(code) {
+  const item = (STATE.items || []).find(i => i.code === code);
+  if (!item) return;
+  pendingChatGear = {
+    code: item.code,
+    name: `${item.name} #${String(item.unit_number).padStart(2, '0')}`
+  };
+  closeAllSheets();
+  renderChatAttachPreview();
+  document.getElementById('chat-message-input')?.focus();
+}
+
+function clearChatAttachments() {
+  pendingChatPhotoFile = null;
+  if (pendingChatPhotoPreviewUrl) {
+    URL.revokeObjectURL(pendingChatPhotoPreviewUrl);
+    pendingChatPhotoPreviewUrl = null;
+  }
+  pendingChatGear = null;
+  const photoInp = document.getElementById('chat-photo-input');
+  if (photoInp) photoInp.value = '';
+  renderChatAttachPreview();
+}
+
+function renderChatAttachPreview() {
+  const el = document.getElementById('chat-attach-preview');
+  if (!el) return;
+  if (!pendingChatPhotoFile && !pendingChatGear) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  let parts = [];
+  if (pendingChatPhotoPreviewUrl) {
+    parts.push(`<img src="${pendingChatPhotoPreviewUrl}" style="width:36px; height:36px; border-radius:8px; object-fit:cover;"> <span>📷 Şəkil hazır</span>`);
+  }
+  if (pendingChatGear) {
+    parts.push(`<span>📦 ${escapeHtml(pendingChatGear.name)} (${escapeHtml(pendingChatGear.code)})</span>`);
+  }
+  el.classList.remove('hidden');
+  el.innerHTML = `
+    <div style="display:flex; align-items:center; gap:8px; flex:1; flex-wrap:wrap;">${parts.join(' · ')}</div>
+    <button type="button" class="btn-upload-avatar" style="padding:3px 8px; font-size:11px;" onclick="clearChatAttachments()">✕ Ləğv et</button>
+  `;
+}
+
+async function sendChatMessage() {
+  if (!CURRENT_USER) return;
+  const input = document.getElementById('chat-message-input');
+  const sendBtn = document.getElementById('chat-send-btn');
+  const text = (input?.value || '').trim();
+
+  if (!text && !pendingChatPhotoFile && !pendingChatGear) {
+    showToast("Mesaj yazın və ya şəkil/avadanlıq seçin", "warn");
+    return;
+  }
+
+  if (sendBtn) sendBtn.disabled = true;
+  try {
+    let photoUrl = null;
+    if (pendingChatPhotoFile) {
+      const compressed = await compressImageFile(pendingChatPhotoFile);
+      const fd = new FormData();
+      fd.append('file', compressed, 'chat_photo.jpg');
+      const upRes = await apiFetch('/api/upload-photo', { method: 'POST', body: fd });
+      const upData = await upRes.json();
+      if (!upRes.ok) throw new Error(upData.detail || 'Şəkil yüklənmədi');
+      photoUrl = upData.url;
+    }
+
+    const res = await apiFetch('/api/chat/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: activeChatChannel,
+        message: text,
+        photo_url: photoUrl,
+        item_code: pendingChatGear ? pendingChatGear.code : null,
+        item_name: pendingChatGear ? pendingChatGear.name : null
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Mesaj göndərilmədi');
+
+    if (input) input.value = '';
+    clearChatAttachments();
+    await loadChatMessages(true);
+    await fetchAppState();
+  } catch (err) {
+    showToast("Xəta: " + err.message, "error");
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
+  }
+}
+
+async function deleteChatMessage(msgId) {
+  if (!window.confirm("Bu mesajı silmək istədiyinizə əminsiniz?")) return;
+  try {
+    const res = await apiFetch(`/api/chat/delete/${encodeURIComponent(msgId)}`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Silmək olmadı');
+    await loadChatMessages(false);
+    await fetchAppState();
+  } catch (err) {
+    showToast("Xəta: " + err.message, "error");
+  }
 }

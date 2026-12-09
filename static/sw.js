@@ -1,5 +1,5 @@
-// Tech Control Service Worker v12 — lightweight & safe (never blocks API or fonts)
-const CACHE_NAME = 'tech-control-v12';
+// Tech Control Service Worker v13 — lightweight & safe (never blocks API or fonts)
+const CACHE_NAME = 'tech-control-v13';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
