@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=13.0">
+  <link rel="stylesheet" href="/static/style.css?v=14.0">
 </head>
 <body data-theme="light">
 
@@ -119,6 +119,7 @@
           ↩️ Hamısını Qaytar
         </button>
       </div>
+      <div id="my-kits-return-strip" style="display:none; flex-wrap:wrap; gap:6px; margin-bottom:8px;"></div>
       <div class="my-gear-scroll" id="my-gear-list">
         <!-- Rendered dynamically -->
       </div>
@@ -234,11 +235,16 @@
 
       <!-- ==================== TAB 5: ZƏDƏLƏR VƏ TƏMİR ==================== -->
       <section id="tab-damages" class="tab-pane">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
           <div style="font-size: 14px; font-weight: 800;">⚠️ Zədələr və Texniki Qüsurlar</div>
-          <button class="sheet-btn red" style="width: auto; padding: 6px 12px; font-size: 12px; margin: 0;" onclick="openReportDamageSheet()">
-            + Qüsur Bildir
-          </button>
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <button id="btn-clear-resolved-damages" type="button" class="btn-upload-avatar hidden" style="padding: 6px 10px; font-size: 11px; color: var(--red);" onclick="clearResolvedDamages()">
+              🧹 Təmir Olunanları Sil
+            </button>
+            <button class="sheet-btn red" style="width: auto; padding: 6px 12px; font-size: 12px; margin: 0;" onclick="openReportDamageSheet()">
+              + Qüsur Bildir
+            </button>
+          </div>
         </div>
         <div id="damages-container">
           <!-- Dynamic damages -->
@@ -266,21 +272,47 @@
 
           <div id="chat-attach-preview" class="chat-attach-preview hidden"></div>
 
-          <div class="chat-composer">
-            <input type="file" id="chat-photo-input" accept="image/*" class="hidden" onchange="handleChatPhotoSelect(this)">
-            <button type="button" class="chat-tool-btn" onclick="document.getElementById('chat-photo-input').click()" title="Şəkil göndər">📷</button>
+          <div id="chat-attach-menu" class="chat-attach-menu hidden">
+            <button type="button" onclick="pickChatMedia('photo')"><span>📷</span><span>Şəkil</span></button>
+            <button type="button" onclick="pickChatMedia('video')"><span>🎥</span><span>Video</span></button>
+            <button type="button" onclick="pickChatMedia('file')"><span>📄</span><span>Sənəd / Fayl</span></button>
+            <button type="button" onclick="pickChatMedia('audio')"><span>🎵</span><span>Audio Fayl</span></button>
+            <button type="button" onclick="closeChatAttachMenu(); openChatGearPicker()"><span>📦</span><span>Avadanlıq</span></button>
+          </div>
+
+          <div id="chat-rec-bar" class="chat-rec-bar hidden">
+            <div style="display:flex; align-items:center; gap:8px; font-weight:800; font-size:13px; color:var(--red);">
+              <span class="rec-pulse-dot"></span>
+              <span>Səs yazılır... <span id="chat-rec-timer">0:00</span></span>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <button type="button" class="btn-upload-avatar" style="padding:6px 10px; font-size:11px;" onclick="cancelVoiceRecording()">🗑️ Ləğv</button>
+              <button type="button" class="chat-send-btn" style="width:auto; padding:0 12px; border-radius:14px; font-size:12px;" onclick="stopAndSendVoiceRecording()">➤ Göndər</button>
+            </div>
+          </div>
+
+          <div id="chat-composer-row" class="chat-composer">
+            <input type="file" id="chat-photo-input" accept="image/*" class="hidden" onchange="handleChatFileSelect(this, 'image')">
+            <input type="file" id="chat-video-input" accept="video/*" class="hidden" onchange="handleChatFileSelect(this, 'video')">
+            <input type="file" id="chat-audio-input" accept="audio/*" class="hidden" onchange="handleChatFileSelect(this, 'voice')">
+            <input type="file" id="chat-file-input" class="hidden" onchange="handleChatFileSelect(this, 'file')">
+            <button type="button" class="chat-tool-btn" onclick="toggleChatAttachMenu()" title="Fayl / Video / Şəkil əlavə et">📎</button>
             <button type="button" class="chat-tool-btn" onclick="openChatGearPicker()" title="Avadanlıq əlavə et">📦</button>
-            <input type="text" id="chat-message-input" class="chat-text-input" placeholder="Mesaj yazın..." maxlength="1500" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendChatMessage(); }">
-            <button type="button" id="chat-send-btn" class="chat-send-btn" onclick="sendChatMessage()" title="Göndər">➤</button>
+            <input type="text" id="chat-message-input" class="chat-text-input" placeholder="Mesaj yazın..." maxlength="1500" oninput="updateChatSendMicBtn()" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendChatMessage(); }">
+            <button type="button" id="chat-voice-btn" class="chat-tool-btn" onclick="startVoiceRecording()" title="Səsli mesaj yaz">🎤</button>
+            <button type="button" id="chat-send-btn" class="chat-send-btn hidden" onclick="sendChatMessage()" title="Göndər">➤</button>
           </div>
         </div>
       </section>
 
       <!-- ==================== TAB 6: TARİXÇƏ (YALNIZ ADMIN) ==================== -->
       <section id="tab-history" class="tab-pane">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
           <div style="font-size: 15px; font-weight: 900;">📜 Avadanlıq Tarixçəsi (Yalnız Admin)</div>
-          <button type="button" class="btn-upload-avatar" onclick="switchNavTab('admin')">← Admin Paneli</button>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn-upload-avatar" style="color:var(--red);" onclick="clearDamageHistoryLogs()">🧹 Təmir Qeydlərini Sil</button>
+            <button type="button" class="btn-upload-avatar" onclick="switchNavTab('admin')">← Admin Paneli</button>
+          </div>
         </div>
         <div class="search-wrapper">
           <span class="search-icon-pos">🔍</span>
@@ -315,6 +347,10 @@
           </button>
           <button class="sheet-btn outline" onclick="exportDatabaseBackup()">
             💾 Bütün Bazanın Nüsxəsini Yüklə (Backup .db)
+          </button>
+          <input type="file" id="admin-restore-db-input" accept=".db,.sqlite,.sqlite3" class="hidden" onchange="importDatabaseBackup(this)">
+          <button class="sheet-btn outline" onclick="document.getElementById('admin-restore-db-input').click()">
+            ♻️ Baza Nüsxəsini Bərpa Et (Import .db)
           </button>
           <a href="/static/TechControl_FullProject.zip" download="TechControl_FullProject.zip" class="sheet-btn outline" style="text-align: center; text-decoration: none; color: var(--text-primary);">
             📦 Bütün Layihə Kodlarını Yüklə (.ZIP)
@@ -751,6 +787,44 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=13.0"></script>
+  <!-- SHEET: KIT RETURN CONFIRMATION -->
+  <div id="sheet-kit-return" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="font-size: 17px; font-weight: 900; margin-bottom: 6px;">🎒 Dəsti Birdəfəlik Qaytar</div>
+      <p id="kit-return-desc" style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;"></p>
+      <div style="margin-bottom: 14px;">
+        <label style="display: block; font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px;">
+          Təhvil verilən məkan:
+        </label>
+        <select id="kit-return-studio-picker" style="width:100%; padding:12px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; color:var(--text-primary); font-size:14px; outline:none;"></select>
+      </div>
+      <button class="sheet-btn green" onclick="confirmKitReturn()">✅ Bütün Dəsti Qaytar</button>
+      <button class="sheet-btn outline" onclick="closeAllSheets()">Ləğv et</button>
+    </div>
+  </div>
+
+  <!-- SHEET: ADD ITEM TO EXISTING KIT -->
+  <div id="sheet-kit-add-item" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="font-size: 17px; font-weight: 900; margin-bottom: 4px;">➕ Dəstə Avadanlıq Əlavə Et</div>
+      <div id="kit-edit-title" style="font-size: 13px; font-weight: 800; color: var(--orange); margin-bottom: 12px;"></div>
+
+      <div style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px;">Hazırkı tərkib:</div>
+      <div id="kit-edit-current-items" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;"></div>
+
+      <div style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px;">Yeni avadanlıq seçin:</div>
+      <div style="display:flex; gap:8px; margin-bottom:14px;">
+        <select id="kit-add-model-select" class="search-input" style="flex:1; padding:10px 12px; margin:0;"></select>
+        <input type="number" id="kit-add-qty-input" class="search-input" value="1" min="1" style="width:74px; padding:10px 12px; margin:0;">
+      </div>
+
+      <button class="sheet-btn orange" onclick="saveAddKitItem()">✅ Dəstə Əlavə Et</button>
+      <button class="sheet-btn outline" onclick="closeAllSheets()">Bağla</button>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=14.0"></script>
 </body>
 </html>

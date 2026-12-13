@@ -152,10 +152,11 @@ let lastStateSignature = '';
 function computeStateSignature(st) {
   if (!st) return '';
   const uSig = (st.users || []).map(u => `${u.id}:${u.name}:${u.role}:${u.avatar}:${u.has_password ? 1 : 0}`).join('|');
-  const iSig = (st.items || []).map(i => `${i.code}:${i.status}:${i.current_holder_id || ''}:${i.condition}`).join('|');
+  const iSig = (st.items || []).map(i => `${i.code}:${i.status}:${i.current_holder_id || ''}:${i.active_kit_id || ''}:${i.condition}`).join('|');
+  const kSig = (st.kits || []).map(k => `${k.id}:${(k.items || []).length}:${k.is_available ? 1 : 0}`).join('|');
   const hTop = (st.history && st.history[0]) ? st.history[0].id : '';
   const cMeta = st.chat_meta ? `${st.chat_meta.total}:${st.chat_meta.latest_id}` : '';
-  return `${st.stats?.available}:${st.stats?.in_use}:${st.stats?.damaged}:${(st.kits || []).length}:${(st.damages || []).length}:${hTop}:${cMeta}::${uSig}::${iSig}`;
+  return `${st.stats?.available}:${st.stats?.in_use}:${st.stats?.damaged}:${(st.damages || []).length}:${hTop}:${cMeta}::${kSig}::${uSig}::${iSig}`;
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
@@ -583,6 +584,32 @@ function renderMyGearShelf() {
     }
   }
 
+  // Group active held kits for 1-tap Kit Return
+  const kitStrip = document.getElementById('my-kits-return-strip');
+  if (kitStrip) {
+    const kitGroups = {};
+    myItems.forEach(it => {
+      if (it.active_kit_id) {
+        if (!kitGroups[it.active_kit_id]) {
+          kitGroups[it.active_kit_id] = { id: it.active_kit_id, name: it.active_kit_name || 'Dəst', count: 0 };
+        }
+        kitGroups[it.active_kit_id].count++;
+      }
+    });
+    const kitEntries = Object.values(kitGroups);
+    if (kitEntries.length > 0) {
+      kitStrip.style.display = 'flex';
+      kitStrip.innerHTML = kitEntries.map(k => `
+        <button type="button" class="kit-return-pill" onclick="openKitReturnSheet('${k.id}')">
+          🎒 Dəsti Qaytar: ${escapeHtml(k.name)} (${k.count} ədəd)
+        </button>
+      `).join('');
+    } else {
+      kitStrip.style.display = 'none';
+      kitStrip.innerHTML = '';
+    }
+  }
+
   if (myItems.length === 0) {
     shelf.classList.add('hidden');
     return;
@@ -636,7 +663,7 @@ function openReturnConfirmSheet(itemCode) {
 
 async function executeReturnAction() {
   if (!pendingReturnItem || !CURRENT_USER) return;
-  const studioId = document.getElementById('return-studio-picker').value || 'baza';
+  const studioId = document.getElementById('return-studio-picker').value || 's1';
 
   vibrate([50]);
   closeAllSheets();
@@ -663,12 +690,63 @@ async function executeReturnAction() {
   }
 }
 
-// ==================== 2. ANBAR / KATALOG (1-TOXUNUŞLA GÖTÜR) ====================
+// ==================== 2. ANBAR / KATALOG (GROUPED + PREFIX SEARCH + 1-TOXUNUŞ) ====================
+
+const expandedModelGroups = new Set();
+
+function normalizeSearchText(str) {
+  return String(str || '')
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .toLowerCase()
+    .replace(/ə/g, 'e')
+    .replace(/ı/g, 'i')
+    .replace(/ş/g, 's')
+    .replace(/ç/g, 'c')
+    .replace(/ğ/g, 'g')
+    .replace(/ö/g, 'o')
+    .replace(/ü/g, 'u')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function scorePrefixMatch(item, rawQuery) {
+  const nq = normalizeSearchText(rawQuery);
+  if (!nq) return 1;
+  const nn = normalizeSearchText(item.name);
+  const nc = normalizeSearchText(item.code);
+  const words = nn.split(/[\s\-_\/]+/).filter(Boolean);
+  const codeSegs = nc.split(/[\-_]+/).filter(Boolean);
+
+  if (nn.startsWith(nq)) return 4;
+  if (words.some(w => w.startsWith(nq))) return 3;
+  if (nc.startsWith(nq) || codeSegs.some(c => c.startsWith(nq))) return 2;
+  if (nq.length >= 4 && (nn.includes(nq) || nc.includes(nq))) return 1;
+  return 0;
+}
+
+function toggleModelDropdown(groupKey) {
+  if (expandedModelGroups.has(groupKey)) expandedModelGroups.delete(groupKey);
+  else expandedModelGroups.add(groupKey);
+  renderCatalog();
+}
+
+function toggleGroupBulkCodes(codes) {
+  if (!Array.isArray(codes) || codes.length === 0) return;
+  const allSelected = codes.every(c => selectedBulkCodes.has(c));
+  codes.forEach(c => {
+    if (allSelected) selectedBulkCodes.delete(c);
+    else selectedBulkCodes.add(c);
+  });
+  vibrate([15]);
+  renderCatalog();
+}
 
 function renderCatalog() {
   const container = document.getElementById('catalog-gear-container');
   const chipsContainer = document.getElementById('catalog-chips-container');
-  const search = (document.getElementById('catalog-search-input')?.value || '').toLowerCase().trim();
+  const search = (document.getElementById('catalog-search-input')?.value || '').trim();
 
   // Category chips
   const categories = Object.keys(CATEGORY_ICONS);
@@ -685,89 +763,172 @@ function renderCatalog() {
     `;
   }).join('');
 
-  // Filter items
-  let filtered = (STATE.items || []).filter(item => {
-    if (activeCatalogCat !== 'all' && item.category !== activeCatalogCat) return false;
-    if (search) {
-      const matchName = item.name.toLowerCase().includes(search);
-      const matchCode = item.code.toLowerCase().includes(search);
-      const matchCat = item.category.toLowerCase().includes(search);
-      if (!matchName && !matchCode && !matchCat) return false;
-    }
-    return true;
-  });
+  // Prefix-prioritized filter
+  let filtered = (STATE.items || [])
+    .filter(item => activeCatalogCat === 'all' || item.category === activeCatalogCat)
+    .map(item => ({ item, score: scorePrefixMatch(item, search) }))
+    .filter(entry => entry.score > 0);
 
-  if (filtered.length === 0) {
+  if (search) {
+    filtered.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
+  }
+  const filteredItems = filtered.map(e => e.item);
+
+  if (filteredItems.length === 0) {
     container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-muted); font-size:13px;">Uyğun avadanlıq tapılmadı</div>`;
     return;
   }
 
-  container.innerHTML = filtered.map(item => {
-    const icon = CATEGORY_ICONS[item.category] || '📦';
-    const isAvail = item.status === 'available';
-    const isMine = item.current_holder_id === CURRENT_USER?.id;
-    const holder = item.current_holder_id ? STATE.users.find(u => u.id === item.current_holder_id) : null;
-    const holderName = holder ? holder.name : 'Naməlum';
+  // Group identical models into a single card with a dropdown list for individual units
+  const groupOrder = [];
+  const groupsMap = {};
+  filteredItems.forEach(item => {
+    const gk = `${item.category}::${item.name}`;
+    if (!groupsMap[gk]) {
+      groupsMap[gk] = { key: gk, name: item.name, category: item.category, units: [] };
+      groupOrder.push(groupsMap[gk]);
+    }
+    groupsMap[gk].units.push(item);
+  });
 
-    const isChecked = bulkSelectMode && isAvail && selectedBulkCodes.has(item.code);
+  container.innerHTML = groupOrder.map(grp => {
+    const units = grp.units;
+    const icon = CATEGORY_ICONS[grp.category] || '📦';
 
-    let topBadge = isMine
-      ? `<span class="tag-badge tag-avail">📸 Məndə</span>`
-      : isAvail
-      ? `<span class="tag-badge tag-avail">✅ Hazır</span>`
-      : `<span class="tag-badge tag-inuse">🔴 ${holderName.split(' ')[0]}</span>`;
+    // Single-unit model: keep compact vertical tile
+    if (units.length === 1) {
+      const item = units[0];
+      const isAvail = item.status === 'available';
+      const isMine = item.current_holder_id === CURRENT_USER?.id;
+      const holder = item.current_holder_id ? STATE.users.find(u => u.id === item.current_holder_id) : null;
+      const holderName = holder ? holder.name : 'Naməlum';
+      const isChecked = bulkSelectMode && isAvail && selectedBulkCodes.has(item.code);
 
-    if (bulkSelectMode && isAvail) {
-      topBadge = `<span class="tag-badge ${isChecked ? 'tag-avail' : ''}" style="font-size:12px;">${isChecked ? '☑️ Seçildi' : '⬜ Seç'}</span>`;
+      let topBadge = isMine
+        ? `<span class="tag-badge tag-avail">📸 Məndə</span>`
+        : isAvail
+        ? `<span class="tag-badge tag-avail">✅ Hazır</span>`
+        : `<span class="tag-badge tag-inuse">🔴 ${holderName.split(' ')[0]}</span>`;
+      if (bulkSelectMode && isAvail) {
+        topBadge = `<span class="tag-badge ${isChecked ? 'tag-avail' : ''}" style="font-size:12px;">${isChecked ? '☑️ Seçildi' : '⬜ Seç'}</span>`;
+      }
+
+      let extraTags = '';
+      if (item.is_stationary) extraTags += `<span class="tag-badge tag-stat">📌 Daimi</span>`;
+      if (item.condition === 'broken') extraTags += `<span class="tag-badge tag-dmg">💔 Sınıq</span>`;
+      else if (item.condition === 'minor_defect') extraTags += `<span class="tag-badge tag-dmg">⚠️ Qüsur</span>`;
+
+      let actionBtn = '';
+      if (bulkSelectMode && isAvail) {
+        actionBtn = `<button class="btn-grab-touch tile-action-btn" style="${isChecked ? 'background:var(--green);' : 'background:var(--bg-base); color:var(--text-primary); border:1px solid var(--border-highlight); box-shadow:none;'}" onclick="event.stopPropagation(); toggleBulkCode('${item.code}')">${isChecked ? '☑️ Seçildi' : '➕ Seç'}</button>`;
+      } else if (isMine) {
+        actionBtn = `<button class="mg-return-btn tile-action-btn" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">↩ Qaytar</button>`;
+      } else if (isAvail) {
+        actionBtn = `<button class="btn-grab-touch tile-action-btn" onclick="event.stopPropagation(); executeOneTouchGrab('${item.code}')">✋ GÖTÜR</button>`;
+      } else {
+        actionBtn = `<button class="btn-transfer-touch tile-action-btn" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">🤝 Təhvil Al</button>`;
+      }
+
+      const statusClass = (item.condition === 'broken') ? 'is-broken' : isMine ? 'is-mine' : isAvail ? 'is-avail' : 'is-inuse';
+      const tileClick = (bulkSelectMode && isAvail) ? `toggleBulkCode('${item.code}')` : `openGearDetails('${item.code}')`;
+
+      return `
+        <div class="gear-row gear-tile ${statusClass} ${isChecked ? 'bulk-selected' : ''}" onclick="${tileClick}">
+          <div class="gr-top-row">
+            <div class="gr-icon">${icon}</div>
+            ${topBadge}
+          </div>
+          <div class="gr-info">
+            <div class="gr-title" title="${escapeHtml(item.name)}">${escapeHtml(item.name)} #${String(item.unit_number).padStart(2, '0')}</div>
+            <div class="gr-meta">
+              <span class="gr-code-pill">${escapeHtml(item.code)}</span>
+              ${extraTags}
+            </div>
+          </div>
+          <div class="gr-action">${actionBtn}</div>
+        </div>
+      `;
     }
 
-    let extraTags = '';
-    if (item.is_stationary) {
-      extraTags += `<span class="tag-badge tag-stat">📌 Daimi</span>`;
-    }
-    if (item.condition === 'broken') {
-      extraTags += `<span class="tag-badge tag-dmg">💔 Sınıq</span>`;
-    } else if (item.condition === 'minor_defect') {
-      extraTags += `<span class="tag-badge tag-dmg">⚠️ Qüsur</span>`;
+    // Multi-unit model (e.g. FX3 batareya x11): ONE grouped card + compact dropdown menu
+    const availUnits = units.filter(u => u.status === 'available');
+    const mineUnits = units.filter(u => u.current_holder_id === CURRENT_USER?.id);
+    const inUseUnits = units.filter(u => u.status !== 'available' && u.current_holder_id !== CURRENT_USER?.id);
+    const isExpanded = expandedModelGroups.has(grp.key);
+    const safeKeyAttr = grp.key.replace(/'/g, "\\'");
+
+    const availCodes = availUnits.map(u => u.code);
+    const allGroupChecked = bulkSelectMode && availCodes.length > 0 && availCodes.every(c => selectedBulkCodes.has(c));
+
+    let primaryBtn = '';
+    if (bulkSelectMode && availCodes.length > 0) {
+      primaryBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 11px; font-size:11px; ${allGroupChecked ? 'background:var(--green);' : ''}" onclick='event.stopPropagation(); toggleGroupBulkCodes(${JSON.stringify(availCodes)})'>${allGroupChecked ? '☑️ Hamısı seçilib' : `➕ Seç (${availCodes.length})`}</button>`;
+    } else if (availUnits.length > 0) {
+      primaryBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 12px; font-size:11px;" onclick="event.stopPropagation(); executeOneTouchGrab('${availUnits[0].code}')">✋ 1 ədəd Götür</button>`;
+    } else if (mineUnits.length > 0) {
+      primaryBtn = `<button type="button" class="mg-return-btn" style="padding:7px 11px; font-size:11px;" onclick="event.stopPropagation(); openReturnConfirmSheet('${mineUnits[0].code}')">↩ Qaytar</button>`;
+    } else if (inUseUnits.length > 0) {
+      primaryBtn = `<button type="button" class="btn-transfer-touch" style="padding:7px 11px; font-size:11px;" onclick="event.stopPropagation(); openTransferSheet('${inUseUnits[0].code}')">🤝 Təhvil Al</button>`;
     }
 
-    let actionBtn = '';
-    if (bulkSelectMode && isAvail) {
-      actionBtn = `<button class="btn-grab-touch tile-action-btn" style="${isChecked ? 'background:var(--green);' : 'background:var(--bg-base); color:var(--text-primary); border:1px solid var(--border-highlight); box-shadow:none;'}" onclick="event.stopPropagation(); toggleBulkCode('${item.code}')">${isChecked ? '☑️ Seçildi' : '➕ Seç'}</button>`;
-    } else if (isMine) {
-      actionBtn = `<button class="mg-return-btn tile-action-btn" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">↩ Qaytar</button>`;
-    } else if (isAvail) {
-      actionBtn = `<button class="btn-grab-touch tile-action-btn" onclick="event.stopPropagation(); executeOneTouchGrab('${item.code}')">✋ GÖTÜR</button>`;
-    } else {
-      actionBtn = `<button class="btn-transfer-touch tile-action-btn" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">🤝 Təhvil Al</button>`;
-    }
-
-    const statusClass = (item.condition === 'broken')
-      ? 'is-broken'
-      : isMine
-      ? 'is-mine'
-      : isAvail
-      ? 'is-avail'
-      : 'is-inuse';
-
-    const tileClick = (bulkSelectMode && isAvail)
-      ? `toggleBulkCode('${item.code}')`
-      : `openGearDetails('${item.code}')`;
+    const unitsHtml = isExpanded ? `
+      <div class="gear-group-units" onclick="event.stopPropagation()">
+        ${units.map(u => {
+          const uAvail = u.status === 'available';
+          const uMine = u.current_holder_id === CURRENT_USER?.id;
+          const uHolder = u.current_holder_id ? STATE.users.find(x => x.id === u.current_holder_id) : null;
+          const uChecked = bulkSelectMode && uAvail && selectedBulkCodes.has(u.code);
+          const uBadge = uMine
+            ? `<span class="tag-badge tag-avail">📸 Məndə</span>`
+            : uAvail
+            ? `<span class="tag-badge tag-avail">✅ Hazır</span>`
+            : `<span class="tag-badge tag-inuse">🔴 ${uHolder ? escapeHtml(uHolder.name.split(' ')[0]) : 'Əldə'}</span>`;
+          let uBtn = '';
+          if (bulkSelectMode && uAvail) {
+            uBtn = `<button type="button" class="btn-grab-touch" style="padding:5px 9px; font-size:11px; ${uChecked ? 'background:var(--green);' : ''}" onclick="toggleBulkCode('${u.code}')">${uChecked ? '☑️' : '➕'}</button>`;
+          } else if (uMine) {
+            uBtn = `<button type="button" class="mg-return-btn" style="padding:5px 9px; font-size:11px;" onclick="openReturnConfirmSheet('${u.code}')">↩ Qaytar</button>`;
+          } else if (uAvail) {
+            uBtn = `<button type="button" class="btn-grab-touch" style="padding:5px 9px; font-size:11px;" onclick="executeOneTouchGrab('${u.code}')">✋ Götür</button>`;
+          } else {
+            uBtn = `<button type="button" class="btn-transfer-touch" style="padding:5px 9px; font-size:11px;" onclick="openTransferSheet('${u.code}')">🤝 Təhvil Al</button>`;
+          }
+          return `
+            <div class="gear-unit-row ${uChecked ? 'bulk-selected' : ''}" onclick="${(bulkSelectMode && uAvail) ? `toggleBulkCode('${u.code}')` : `openGearDetails('${u.code}')`}">
+              <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+                <span style="font-weight:900; font-size:12px;">#${String(u.unit_number).padStart(2, '0')}</span>
+                <span class="gr-code-pill">${escapeHtml(u.code)}</span>
+                ${uBadge}
+              </div>
+              ${uBtn}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    ` : '';
 
     return `
-      <div class="gear-row gear-tile ${statusClass} ${isChecked ? 'bulk-selected' : ''}" onclick="${tileClick}">
-        <div class="gr-top-row">
-          <div class="gr-icon">${icon}</div>
-          ${topBadge}
-        </div>
-        <div class="gr-info">
-          <div class="gr-title" title="${item.name}">${item.name} #${String(item.unit_number).padStart(2, '0')}</div>
-          <div class="gr-meta">
-            <span class="gr-code-pill">${item.code}</span>
-            ${extraTags}
+      <div class="gear-row gear-tile gear-group-card ${availUnits.length > 0 ? 'is-avail' : (mineUnits.length > 0 ? 'is-mine' : 'is-inuse')}" onclick="toggleModelDropdown('${safeKeyAttr}')">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; width:100%;">
+          <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+            <div class="gr-icon">${icon}</div>
+            <div style="min-width:0;">
+              <div class="gr-title">${escapeHtml(grp.name)} <span class="tag-badge" style="font-size:11px; margin-left:4px;">${units.length} ədəd</span></div>
+              <div class="gr-meta" style="margin-top:3px;">
+                <span class="tag-badge tag-avail">✅ ${availUnits.length} hazır</span>
+                ${mineUnits.length ? `<span class="tag-badge tag-avail">📸 ${mineUnits.length} məndə</span>` : ''}
+                ${inUseUnits.length ? `<span class="tag-badge tag-inuse">🔴 ${inUseUnits.length} əldə</span>` : ''}
+              </div>
+            </div>
+          </div>
+          <div class="gear-group-header-actions">
+            ${primaryBtn}
+            <button type="button" class="gear-dropdown-btn ${isExpanded ? 'open' : ''}" onclick="event.stopPropagation(); toggleModelDropdown('${safeKeyAttr}')">
+              ${isExpanded ? '▴ Bağla' : `▾ Siyahı (${units.length})`}
+            </button>
           </div>
         </div>
-        <div class="gr-action">${actionBtn}</div>
+        ${unitsHtml}
       </div>
     `;
   }).join('');
@@ -796,14 +957,11 @@ function toggleBulkCode(code) {
 }
 
 function selectAllVisibleAvailable() {
-  const search = (document.getElementById('catalog-search-input')?.value || '').toLowerCase().trim();
+  const search = (document.getElementById('catalog-search-input')?.value || '').trim();
   (STATE.items || []).forEach(item => {
     if (item.status !== 'available') return;
     if (activeCatalogCat !== 'all' && item.category !== activeCatalogCat) return;
-    if (search) {
-      const ok = item.name.toLowerCase().includes(search) || item.code.toLowerCase().includes(search) || item.category.toLowerCase().includes(search);
-      if (!ok) return;
-    }
+    if (search && scorePrefixMatch(item, search) === 0) return;
     selectedBulkCodes.add(item.code);
   });
   renderCatalog();
@@ -873,7 +1031,7 @@ function openBulkReturnSheet() {
 
   const picker = document.getElementById('bulk-return-studio-picker');
   picker.innerHTML = (STATE.studios || []).map(s => `
-    <option value="${s.id}" ${s.id === 'baza' ? 'selected' : ''}>${s.name}</option>
+    <option value="${s.id}" ${s.id === 's1' ? 'selected' : ''}>${s.name}</option>
   `).join('');
 
   openSheet('sheet-bulk-return');
@@ -891,7 +1049,7 @@ async function executeBulkReturn() {
     showToast("Qaytarmaq üçün ən azı 1 avadanlıq seçin", "warn");
     return;
   }
-  const studioId = document.getElementById('bulk-return-studio-picker')?.value || 'baza';
+  const studioId = document.getElementById('bulk-return-studio-picker')?.value || 's1';
   vibrate([50]);
   closeAllSheets();
 
@@ -1134,7 +1292,18 @@ async function executeHandoverRequest(isClean) {
   }
 }
 
-// ==================== 4. DƏSTLƏR / KITS (ATOMIC CHECKOUT) ====================
+// ==================== 4. DƏSTLƏR / KITS (ATOMIC CHECKOUT & RETURN & EDIT) ====================
+
+let pendingReturnKitId = null;
+let editingKitId = null;
+
+function getHeldKitUnits(kit) {
+  if (!CURRENT_USER || !kit) return [];
+  return (STATE.items || []).filter(i =>
+    i.current_holder_id === CURRENT_USER.id &&
+    (i.active_kit_id === kit.id || (i.last_action_by || '').includes(`(${kit.name})`))
+  );
+}
 
 function renderKitsView() {
   const container = document.getElementById('kits-container');
@@ -1146,43 +1315,173 @@ function renderKitsView() {
     return;
   }
 
+  const canModifyKit = CURRENT_USER?.role !== 'VIEWER';
+
   container.innerHTML = kits.map(kit => {
     const componentsHtml = (kit.items || []).map(ki => `
-      <span class="kit-pill">${ki.quantity}× ${ki.model_name}</span>
+      <span class="kit-pill">${ki.quantity}× ${escapeHtml(ki.model_name)}</span>
     `).join('');
 
+    const myKitUnits = getHeldKitUnits(kit);
+
     let actionBtnHtml = '';
+    if (myKitUnits.length > 0) {
+      actionBtnHtml += `
+        <button class="kit-btn-grab" style="background:linear-gradient(135deg,#10b981,#059669); color:white; box-shadow:0 5px 18px var(--green-glow); margin-bottom:6px;" onclick="openKitReturnSheet('${kit.id}')">
+          ↩️ DƏSTİ QAYTAR (${myKitUnits.length} ədəd)
+        </button>
+      `;
+    }
+
     if (kit.is_available) {
-      actionBtnHtml = `
+      actionBtnHtml += `
         <button class="kit-btn-grab ready" onclick="executeKitCheckout('${kit.id}')">
           🎒 DƏSTİ 1 TOXUNUŞLA GÖTÜR
         </button>
       `;
-    } else {
+    } else if (myKitUnits.length === 0) {
       const missingDetails = (kit.missing_items || []).map(m => `${m.model} (lazım: ${m.needed}, anbarda: ${m.available})`).join(', ');
-      actionBtnHtml = `
-        <button class="kit-btn-grab missing" onclick="showMissingKitAlert('${missingDetails}')">
+      actionBtnHtml += `
+        <button class="kit-btn-grab missing" onclick="showMissingKitAlert('${escapeHtml(missingDetails)}')">
           ⚠️ DƏST NATAMAMDIR (Çatışmayan var)
         </button>
       `;
     }
 
+    const addBtnHtml = canModifyKit
+      ? `<button type="button" class="kit-add-btn" onclick="openKitAddItemModal('${kit.id}')">➕ Əlavə Et</button>`
+      : '';
+
     return `
       <div class="kit-card">
-        <div class="kit-header">
-          <div class="kit-icon">${kit.icon || '🎒'}</div>
-          <div>
-            <div class="kit-title">${kit.name}</div>
-            <div class="kit-desc">${kit.description || ''}</div>
+        <div class="kit-header-row">
+          <div class="kit-header" style="margin-bottom:0; flex:1;">
+            <div class="kit-icon">${kit.icon || '🎒'}</div>
+            <div>
+              <div class="kit-title">${escapeHtml(kit.name)}</div>
+              <div class="kit-desc">${escapeHtml(kit.description || '')}</div>
+            </div>
           </div>
+          ${addBtnHtml}
         </div>
-        <div class="kit-components">
+        <div class="kit-components" style="margin-top:10px;">
           ${componentsHtml}
         </div>
         ${actionBtnHtml}
       </div>
     `;
   }).join('');
+}
+
+function openKitReturnSheet(kitId) {
+  const kit = (STATE.kits || []).find(k => k.id === kitId);
+  if (!kit) return;
+  const heldUnits = getHeldKitUnits(kit);
+  if (heldUnits.length === 0) {
+    showToast("Bu dəst üzrə üzərinizdə aktiv avadanlıq tapılmadı", "warn");
+    return;
+  }
+  pendingReturnKitId = kitId;
+  document.getElementById('kit-return-desc').innerHTML = `<strong>${escapeHtml(kit.name)}</strong> dəstindəki bütün <strong>${heldUnits.length}</strong> ədəd avadanlığı təhvil vermək istəyirsiniz?`;
+
+  const picker = document.getElementById('kit-return-studio-picker');
+  picker.innerHTML = (STATE.studios || []).map(s => `
+    <option value="${s.id}" ${s.id === 's1' ? 'selected' : ''}>${escapeHtml(s.name)}</option>
+  `).join('');
+
+  openSheet('sheet-kit-return');
+}
+
+async function confirmKitReturn() {
+  if (!pendingReturnKitId) return;
+  const studioId = document.getElementById('kit-return-studio-picker')?.value || 's1';
+  closeAllSheets();
+  vibrate([50]);
+
+  try {
+    const res = await apiFetch('/api/action/kit/return', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kit_id: pendingReturnKitId, studio_id: studioId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Dəst qaytarılmadı');
+
+    triggerConfetti();
+    showToast(data.message, 'success');
+    pendingReturnKitId = null;
+    await fetchAppState();
+    renderAllViews();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function openKitAddItemModal(kitId) {
+  const kit = (STATE.kits || []).find(k => k.id === kitId);
+  if (!kit) return;
+  editingKitId = kitId;
+  document.getElementById('kit-edit-title').textContent = `${kit.icon || '🎒'} ${kit.name}`;
+
+  const curBox = document.getElementById('kit-edit-current-items');
+  curBox.innerHTML = (kit.items || []).map(ki => `
+    <span class="kit-pill" style="display:inline-flex; align-items:center; gap:6px;">
+      <span>${ki.quantity}× ${escapeHtml(ki.model_name)}</span>
+      <button type="button" style="background:none; border:none; color:var(--red); font-weight:900; cursor:pointer; padding:0;" onclick="removeKitItemFromKit('${escapeHtml(ki.model_name)}')" title="Dəstdən çıxar">✕</button>
+    </span>
+  `).join('') || `<span style="font-size:12px; color:var(--text-muted);">Hələlik boşdur</span>`;
+
+  const uniqueModels = [...new Set((STATE.items || []).map(i => i.name))].sort();
+  document.getElementById('kit-add-model-select').innerHTML = uniqueModels.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+  document.getElementById('kit-add-qty-input').value = 1;
+
+  openSheet('sheet-kit-add-item');
+}
+
+async function saveAddKitItem() {
+  if (!editingKitId) return;
+  const model = document.getElementById('kit-add-model-select')?.value;
+  const qty = parseInt(document.getElementById('kit-add-qty-input')?.value) || 1;
+  if (!model) return;
+  const sampleItem = (STATE.items || []).find(i => i.name === model);
+  const category = sampleItem ? sampleItem.category : 'Digər';
+
+  try {
+    const res = await apiFetch(`/api/kits/${encodeURIComponent(editingKitId)}/add-items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [{ category, model_name: model, quantity: qty }] })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Əlavə edilmədi');
+
+    showToast(data.message, 'success');
+    await fetchAppState();
+    renderAllViews();
+    openKitAddItemModal(editingKitId);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function removeKitItemFromKit(modelName) {
+  if (!editingKitId) return;
+  try {
+    const res = await apiFetch(`/api/kits/${encodeURIComponent(editingKitId)}/remove-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model_name: modelName })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Silinmədi');
+
+    showToast(data.message, 'success');
+    await fetchAppState();
+    renderAllViews();
+    openKitAddItemModal(editingKitId);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 function showMissingKitAlert(details) {
@@ -1227,6 +1526,13 @@ function renderDamagesView() {
   if (!container) return;
 
   const damages = STATE.damages || [];
+  const isAdmin = CURRENT_USER?.role === 'ADMIN';
+  const hasResolved = damages.some(d => d.resolved);
+  const clearBtn = document.getElementById('btn-clear-resolved-damages');
+  if (clearBtn) {
+    clearBtn.classList.toggle('hidden', !(isAdmin && hasResolved));
+  }
+
   if (damages.length === 0) {
     container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-muted); font-size:13px;">Qeydə alınmış heç bir zədə yoxdur, bütün texnikalar saz vəziyyətdədir! 🎉</div>`;
     return;
@@ -1239,9 +1545,13 @@ function renderDamagesView() {
 
     let resolveAction = '';
     if (isResolved) {
+      const delBtn = isAdmin
+        ? `<button type="button" class="btn-upload-avatar" style="padding:4px 8px; font-size:11px; color:var(--red); margin-left:8px;" onclick="deleteDamageRecord('${d.id}')">🗑️ Tarixçədən Sil</button>`
+        : '';
       resolveAction = `
-        <div style="margin-top:8px; padding:8px 12px; background:var(--green-bg); border:1px solid rgba(0,230,118,0.3); border-radius:10px; font-size:11px; color:var(--green); font-weight:800;">
-          ✅ Təmir edildi (${d.resolved_by || 'Texnik'} · ${new Date(d.resolved_at).toLocaleDateString('az-AZ')})
+        <div style="margin-top:8px; padding:8px 12px; background:var(--green-bg); border:1px solid rgba(0,230,118,0.3); border-radius:10px; font-size:11px; color:var(--green); font-weight:800; display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+          <span>✅ Təmir edildi (${escapeHtml(d.resolved_by || 'Texnik')} · ${new Date(d.resolved_at).toLocaleDateString('az-AZ')})</span>
+          ${delBtn}
         </div>
       `;
     } else {
@@ -1262,11 +1572,11 @@ function renderDamagesView() {
           <span class="tag-badge ${isResolved ? 'tag-avail' : 'tag-dmg'}">${isResolved ? '✅ Təmirli' : (d.severity || 'Zədə')}</span>
         </div>
 
-        <div style="font-size:13px; color:var(--red); font-weight:600; margin:6px 0;">"${d.description || 'İzahat yoxdur'}"</div>
+        <div style="font-size:13px; color:var(--red); font-weight:600; margin:6px 0;">"${escapeHtml(d.description || 'İzahat yoxdur')}"</div>
 
         <div style="font-size:11px; color:var(--text-muted); line-height:1.5;">
-          <div>👤 <strong>Bildirən:</strong> ${d.reported_by_name}</div>
-          <div>⚠️ <strong>Məsuliyyətli şəxs:</strong> <span style="color:var(--red); font-weight:800;">${d.responsible_user_name || 'Naməlum'}</span></div>
+          <div>👤 <strong>Bildirən:</strong> ${escapeHtml(d.reported_by_name)}</div>
+          <div>⚠️ <strong>Məsuliyyətli şəxs:</strong> <span style="color:var(--red); font-weight:800;">${escapeHtml(d.responsible_user_name || 'Naməlum')}</span></div>
           <div>🕒 <strong>Tarix:</strong> ${dateFormatted}</div>
         </div>
 
@@ -1275,6 +1585,34 @@ function renderDamagesView() {
       </div>
     `;
   }).join('');
+}
+
+async function deleteDamageRecord(damageId) {
+  if (!window.confirm("Təmir olunmuş bu qeydi tarixçədən silmək istədiyinizə əminsiniz?")) return;
+  try {
+    const res = await apiFetch(`/api/damages/delete/${encodeURIComponent(damageId)}`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Silmək olmadı');
+    showToast(data.message, 'success');
+    await fetchAppState();
+    renderAllViews();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function clearResolvedDamages() {
+  if (!window.confirm("Bütün təmir olunmuş qeydləri tarixçədən birdəfəlik silmək istədiyinizə əminsiniz?")) return;
+  try {
+    const res = await apiFetch('/api/damages/clear-resolved', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Silmək olmadı');
+    showToast(data.message, 'success');
+    await fetchAppState();
+    renderAllViews();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 async function executeResolveDamage(damageId) {
@@ -1400,14 +1738,15 @@ function renderStudiosView() {
 // ==================== 7. TARİXÇƏ (YALNIZ ADMIN AUDIT LOG) ====================
 
 function formatHistoryActionLabel(h) {
-  if (h.action === 'checkout') return `📤 <strong>${h.user_name || 'Əməkdaş'}</strong> anbardan götürdü${h.note ? ` · <span style="color:var(--text-muted);">${h.note}</span>` : ''}`;
-  if (h.action === 'handover') return `🤝 <strong>${h.from_user_name || 'Baza'}</strong> ➔ <strong>${h.to_user_name || 'Əməkdaş'}</strong> təhvil aldı`;
-  if (h.action === 'return') return `↩️ <strong>${h.user_name || 'Əməkdaş'}</strong> ➔ ${h.studio_name || 'Baza'} qaytardı`;
-  if (h.action === 'kit_checkout') return `🎒 <strong>${h.user_name || 'Əməkdaş'}</strong> dəstlə götürdü (${h.note || ''})`;
-  if (h.action === 'damage_resolved') return `✅ <strong>${h.user_name || 'Texnik'}</strong> zədəni həll etdi`;
-  if (h.action === 'delete_item') return `🗑️ <strong>${h.user_name || 'Admin'}</strong> bazadan sildi`;
-  if (h.action === 'status_change') return `⚙️ <strong>${h.user_name || 'Admin'}</strong> statusu dəyişdi: ${h.note || ''}`;
-  return `⚠️ <strong>${h.user_name || 'Əməkdaş'}</strong> qüsur qeyd etdi: ${h.note || ''}`;
+  if (h.action === 'checkout') return `📤 <strong>${escapeHtml(h.user_name || 'Əməkdaş')}</strong> anbardan götürdü${h.note ? ` · <span style="color:var(--text-muted);">${escapeHtml(h.note)}</span>` : ''}`;
+  if (h.action === 'handover') return `🤝 <strong>${escapeHtml(h.from_user_name || 'S1 Anbar')}</strong> ➔ <strong>${escapeHtml(h.to_user_name || 'Əməkdaş')}</strong> təhvil aldı`;
+  if (h.action === 'return') return `↩️ <strong>${escapeHtml(h.user_name || 'Əməkdaş')}</strong> ➔ ${escapeHtml(h.studio_name || 'S1 — Fatimiyyə')} qaytardı`;
+  if (h.action === 'kit_checkout') return `🎒 <strong>${escapeHtml(h.user_name || 'Əməkdaş')}</strong> dəstlə götürdü (${escapeHtml(h.note || '')})`;
+  if (h.action === 'kit_return') return `🎒 <strong>${escapeHtml(h.user_name || 'Əməkdaş')}</strong> dəsti qaytardı (${escapeHtml(h.studio_name || 'S1')})`;
+  if (h.action === 'damage_resolved') return `✅ <strong>${escapeHtml(h.user_name || 'Texnik')}</strong> zədəni həll etdi`;
+  if (h.action === 'delete_item') return `🗑️ <strong>${escapeHtml(h.user_name || 'Admin')}</strong> bazadan sildi`;
+  if (h.action === 'status_change') return `⚙️ <strong>${escapeHtml(h.user_name || 'Admin')}</strong> statusu dəyişdi: ${escapeHtml(h.note || '')}`;
+  return `⚠️ <strong>${escapeHtml(h.user_name || 'Əməkdaş')}</strong> qüsur qeyd etdi: ${escapeHtml(h.note || '')}`;
 }
 
 function openAdminHistoryTab() {
@@ -1428,15 +1767,17 @@ function renderHistoryView() {
     return;
   }
 
-  const search = (document.getElementById('history-search-input')?.value || '').toLowerCase().trim();
+  const search = normalizeSearchText(document.getElementById('history-search-input')?.value || '');
   let history = STATE.history || [];
   if (search) {
     history = history.filter(h =>
-      (h.item_code || '').toLowerCase().includes(search) ||
-      (h.item_name || '').toLowerCase().includes(search) ||
-      (h.user_name || '').toLowerCase().includes(search) ||
-      (h.from_user_name || '').toLowerCase().includes(search) ||
-      (h.to_user_name || '').toLowerCase().includes(search)
+      normalizeSearchText(h.item_code).startsWith(search) ||
+      normalizeSearchText(h.item_name).startsWith(search) ||
+      normalizeSearchText(h.user_name).startsWith(search) ||
+      normalizeSearchText(h.item_name).includes(search) ||
+      normalizeSearchText(h.user_name).includes(search) ||
+      normalizeSearchText(h.from_user_name).includes(search) ||
+      normalizeSearchText(h.to_user_name).includes(search)
     );
   }
 
@@ -1451,17 +1792,47 @@ function renderHistoryView() {
 
     return `
       <div style="background:var(--bg-surface); border:1px solid var(--border-color); border-left:3px solid var(--orange); border-radius:0 12px 12px 0; padding:10px 14px; margin-bottom:8px; font-size:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
           <div>
-            <span class="gr-code-pill">${h.item_code || ''}</span>
-            <strong style="margin-left:4px;">${h.item_name || ''} ${h.unit_number ? '#' + String(h.unit_number).padStart(2, '0') : ''}</strong>
+            <span class="gr-code-pill">${escapeHtml(h.item_code || '')}</span>
+            <strong style="margin-left:4px;">${escapeHtml(h.item_name || '')} ${h.unit_number ? '#' + String(h.unit_number).padStart(2, '0') : ''}</strong>
           </div>
-          <span style="font-size:10px; color:var(--text-muted); font-weight:600;">${date} · ${time}</span>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span style="font-size:10px; color:var(--text-muted); font-weight:600;">${date} · ${time}</span>
+            <button type="button" class="chat-del-btn" onclick="deleteHistoryEntry('${h.id}')" title="Tarixçədən sil">🗑️</button>
+          </div>
         </div>
         <div>${formatHistoryActionLabel(h)}</div>
       </div>
     `;
   }).join('');
+}
+
+async function deleteHistoryEntry(historyId) {
+  if (!window.confirm("Bu tarixçə qeydini silmək istəyirsiniz?")) return;
+  try {
+    const res = await apiFetch(`/api/history/delete/${encodeURIComponent(historyId)}`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Silinmədi');
+    await fetchAppState();
+    renderAllViews();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function clearDamageHistoryLogs() {
+  if (!window.confirm("Bütün zədə və təmir tarixçə qeydlərini silmək istəyirsiniz?")) return;
+  try {
+    const res = await apiFetch('/api/history/clear-damage-logs', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Təmizlənmədi');
+    showToast(data.message, 'success');
+    await fetchAppState();
+    renderAllViews();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 // ==================== 8. ADMIN ACTIONS (CREATE KIT, ADD GEAR, BACKUP) ====================
@@ -1571,7 +1942,7 @@ async function saveNewGear() {
         name: name,
         code_prefix: prefix,
         count: count,
-        home_location: 'baza',
+        home_location: 's1',
         is_stationary: false,
         user_id: CURRENT_USER.id
       })
@@ -1591,6 +1962,29 @@ function exportDatabaseBackup() {
   const token = getAuthToken();
   window.open('/api/backup?token=' + encodeURIComponent(token), '_blank');
   showToast("Baza nüsxəsi yüklənir...", "success");
+}
+
+async function importDatabaseBackup(input) {
+  const file = input?.files && input.files[0];
+  if (!file) return;
+  if (!window.confirm("Mövcud bazanı seçdiyiniz backup (.db) faylı ilə əvəz etmək istədiyinizə əminsiniz?")) {
+    input.value = '';
+    return;
+  }
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const res = await apiFetch('/api/backup/restore', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Bərpa xətası');
+    showToast(data.message, 'success');
+    await fetchAppState();
+    renderAllViews();
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    input.value = '';
+  }
 }
 
 // ==================== 9. USER MANAGEMENT & PROFILE ====================
@@ -2188,17 +2582,17 @@ function renderManageGearList() {
   const container = document.getElementById('manage-gear-list-container');
   if (!container) return;
   const countEl = document.getElementById('mg-total-count');
-  const search = (document.getElementById('manage-gear-search')?.value || '').toLowerCase().trim();
+  const search = (document.getElementById('manage-gear-search')?.value || '').trim();
 
   let items = (STATE.items || []);
   if (countEl) countEl.textContent = `Cəmi: ${items.length} ədəd`;
 
   if (search) {
-    items = items.filter(i => 
-      i.name.toLowerCase().includes(search) || 
-      i.code.toLowerCase().includes(search) || 
-      i.category.toLowerCase().includes(search)
-    );
+    items = items
+      .map(i => ({ item: i, score: scorePrefixMatch(i, search) }))
+      .filter(e => e.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map(e => e.item);
   }
 
   if (items.length === 0) {
@@ -2237,14 +2631,35 @@ function filterManageGearList() {
   renderManageGearList();
 }
 
-// ==================== TEAM & DIRECT CHAT (v13.0) ====================
+// ==================== TEAM & DIRECT CHAT (v14.0 TELEGRAM RICH MEDIA) ====================
 
 let activeChatChannel = 'general';
 let chatMessagesCache = [];
 let chatChannelMetaCache = {};
-let pendingChatPhotoFile = null;
-let pendingChatPhotoPreviewUrl = null;
+let pendingChatMediaFile = null;     // File or Blob
+let pendingChatMediaKind = null;     // 'image' | 'video' | 'voice' | 'file'
+let pendingChatMediaName = '';
+let pendingChatMediaPreviewUrl = null;
 let pendingChatGear = null; // { code, name }
+let mediaRecorderRef = null;
+let voiceChunks = [];
+let voiceRecTimer = null;
+let voiceRecSeconds = 0;
+
+function formatBytes(bytes) {
+  const b = Number(bytes || 0);
+  if (!b) return '';
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${Math.round(b / 1024)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDuration(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -2424,7 +2839,34 @@ async function loadChatMessages(scrollToBottom = false) {
       const canDel = isMine || isAdmin;
 
       const textHtml = m.message ? `<div class="chat-msg-text">${escapeHtml(m.message)}</div>` : '';
-      const photoHtml = m.photo_url ? `<img src="${escapeHtml(m.photo_url)}" class="chat-photo-img" alt="şəkil" onclick="window.open('${escapeHtml(m.photo_url)}', '_blank')">` : '';
+      const mUrl = m.media_url || m.photo_url || '';
+      const mType = m.media_type || (m.photo_url ? 'image' : '');
+
+      let mediaHtml = '';
+      if (mUrl) {
+        if (mType === 'video') {
+          mediaHtml = `<video src="${escapeHtml(mUrl)}" class="chat-video-player" controls playsinline preload="metadata"></video>`;
+        } else if (mType === 'voice') {
+          const durTag = m.duration_sec ? `<span style="font-size:10px; opacity:0.8; margin-left:4px;">🎤 ${formatDuration(m.duration_sec)}</span>` : '';
+          mediaHtml = `<div style="display:flex; align-items:center; gap:4px; margin-top:4px;"><audio src="${escapeHtml(mUrl)}" class="chat-audio-player" controls preload="metadata"></audio>${durTag}</div>`;
+        } else if (mType === 'file') {
+          const fName = escapeHtml(m.file_name || 'Sənəd');
+          const fSize = m.file_size ? ` · ${formatBytes(m.file_size)}` : '';
+          mediaHtml = `
+            <a href="${escapeHtml(mUrl)}" download="${fName}" target="_blank" class="chat-doc-card">
+              <span style="font-size:20px;">📄</span>
+              <div style="min-width:0; flex:1;">
+                <div style="font-size:12px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${fName}</div>
+                <div style="font-size:10px; opacity:0.8;">Yüklə${fSize}</div>
+              </div>
+              <span>⬇</span>
+            </a>
+          `;
+        } else {
+          mediaHtml = `<img src="${escapeHtml(mUrl)}" class="chat-photo-img" alt="şəkil" onclick="window.open('${escapeHtml(mUrl)}', '_blank')">`;
+        }
+      }
+
       const gearHtml = m.item_code
         ? `<div class="chat-gear-tag" onclick="openGearDetails('${escapeHtml(m.item_code)}')">📦 ${escapeHtml(m.item_name || m.item_code)} · <span style="font-family:monospace;">${escapeHtml(m.item_code)}</span></div>`
         : '';
@@ -2438,7 +2880,7 @@ async function loadChatMessages(scrollToBottom = false) {
               <span>· ${escapeHtml(m.sender_role || '')}</span>
             </div>
             ${textHtml}
-            ${photoHtml}
+            ${mediaHtml}
             ${gearHtml}
             <div class="chat-msg-time">
               <span>${dateStr} ${timeStr}</span>
@@ -2452,18 +2894,168 @@ async function loadChatMessages(scrollToBottom = false) {
     if (scrollToBottom || wasNearBottom || prevLastId !== newLastId) {
       box.scrollTop = box.scrollHeight;
     }
+    updateChatSendMicBtn();
   } catch (e) {
     console.warn('Chat fetch err:', e);
   }
 }
 
-function handleChatPhotoSelect(input) {
+function toggleChatAttachMenu() {
+  const m = document.getElementById('chat-attach-menu');
+  if (m) m.classList.toggle('hidden');
+}
+
+function closeChatAttachMenu() {
+  document.getElementById('chat-attach-menu')?.classList.add('hidden');
+}
+
+function pickChatMedia(kind) {
+  closeChatAttachMenu();
+  const map = {
+    photo: 'chat-photo-input',
+    video: 'chat-video-input',
+    audio: 'chat-audio-input',
+    file: 'chat-file-input'
+  };
+  const el = document.getElementById(map[kind]);
+  if (el) el.click();
+}
+
+function handleChatFileSelect(input, kind) {
   const file = input?.files && input.files[0];
   if (!file) return;
-  pendingChatPhotoFile = file;
-  if (pendingChatPhotoPreviewUrl) URL.revokeObjectURL(pendingChatPhotoPreviewUrl);
-  pendingChatPhotoPreviewUrl = URL.createObjectURL(file);
+  if (file.size > 35 * 1024 * 1024) {
+    showToast("Fayl ölçüsü 35 MB-dan kiçik olmalıdır", "warn");
+    input.value = '';
+    return;
+  }
+  pendingChatMediaFile = file;
+  pendingChatMediaKind = kind;
+  pendingChatMediaName = file.name || 'fayl';
+  if (pendingChatMediaPreviewUrl) URL.revokeObjectURL(pendingChatMediaPreviewUrl);
+  pendingChatMediaPreviewUrl = URL.createObjectURL(file);
   renderChatAttachPreview();
+  updateChatSendMicBtn();
+}
+
+function updateChatSendMicBtn() {
+  const inp = document.getElementById('chat-message-input');
+  const voiceBtn = document.getElementById('chat-voice-btn');
+  const sendBtn = document.getElementById('chat-send-btn');
+  if (!voiceBtn || !sendBtn) return;
+  const hasContent = Boolean((inp?.value || '').trim() || pendingChatMediaFile || pendingChatGear);
+  voiceBtn.classList.toggle('hidden', hasContent);
+  sendBtn.classList.toggle('hidden', !hasContent);
+}
+
+async function startVoiceRecording() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    // Fallback to audio file picker if mic API unavailable
+    pickChatMedia('audio');
+    return;
+  }
+  closeChatAttachMenu();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    let mime = '';
+    if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mime = 'audio/webm;codecs=opus';
+    else if (MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
+    else if (MediaRecorder.isTypeSupported('audio/mp4')) mime = 'audio/mp4';
+
+    mediaRecorderRef = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    voiceChunks = [];
+    voiceRecSeconds = 0;
+
+    mediaRecorderRef.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) voiceChunks.push(ev.data);
+    };
+
+    mediaRecorderRef.start();
+    document.getElementById('chat-composer-row')?.classList.add('hidden');
+    document.getElementById('chat-rec-bar')?.classList.remove('hidden');
+    document.getElementById('chat-rec-timer').textContent = '0:00';
+
+    voiceRecTimer = setInterval(() => {
+      voiceRecSeconds++;
+      const tEl = document.getElementById('chat-rec-timer');
+      if (tEl) tEl.textContent = formatDuration(voiceRecSeconds);
+    }, 1000);
+  } catch (err) {
+    showToast("Mikrofona icazə verilmədi — fayldan audio seçə bilərsiniz", "warn");
+    pickChatMedia('audio');
+  }
+}
+
+function stopRecorderTracks() {
+  if (voiceRecTimer) {
+    clearInterval(voiceRecTimer);
+    voiceRecTimer = null;
+  }
+  document.getElementById('chat-rec-bar')?.classList.add('hidden');
+  document.getElementById('chat-composer-row')?.classList.remove('hidden');
+  if (mediaRecorderRef && mediaRecorderRef.stream) {
+    mediaRecorderRef.stream.getTracks().forEach(t => t.stop());
+  }
+}
+
+function cancelVoiceRecording() {
+  if (mediaRecorderRef && mediaRecorderRef.state !== 'inactive') {
+    mediaRecorderRef.onstop = null;
+    mediaRecorderRef.stop();
+  }
+  stopRecorderTracks();
+  voiceChunks = [];
+  voiceRecSeconds = 0;
+}
+
+async function stopAndSendVoiceRecording() {
+  if (!mediaRecorderRef || mediaRecorderRef.state === 'inactive') {
+    cancelVoiceRecording();
+    return;
+  }
+  const dur = Math.max(1, voiceRecSeconds);
+  const rec = mediaRecorderRef;
+  const mimeType = rec.mimeType || 'audio/webm';
+  const ext = mimeType.includes('mp4') ? '.m4a' : (mimeType.includes('ogg') ? '.ogg' : '.webm');
+
+  rec.onstop = async () => {
+    stopRecorderTracks();
+    const blob = new Blob(voiceChunks, { type: mimeType });
+    voiceChunks = [];
+    if (blob.size < 200) return;
+
+    try {
+      const fd = new FormData();
+      fd.append('file', blob, `voice_${Date.now()}${ext}`);
+      fd.append('kind_hint', 'voice');
+      const upRes = await apiFetch('/api/upload-media', { method: 'POST', body: fd });
+      const upData = await upRes.json();
+      if (!upRes.ok) throw new Error(upData.detail || 'Səs yüklənmədi');
+
+      const res = await apiFetch('/api/chat/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: activeChatChannel,
+          message: '',
+          media_type: 'voice',
+          media_url: upData.url,
+          file_name: upData.file_name,
+          file_size: upData.file_size,
+          duration_sec: dur
+        })
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        throw new Error(d.detail || 'Səs göndərilmədi');
+      }
+      await loadChatMessages(true);
+      await fetchAppState();
+    } catch (err) {
+      showToast('Xəta: ' + err.message, 'error');
+    }
+  };
+  rec.stop();
 }
 
 function openChatGearPicker() {
@@ -2476,15 +3068,19 @@ function openChatGearPicker() {
 function renderChatGearPickerList() {
   const listEl = document.getElementById('chat-gear-picker-list');
   if (!listEl) return;
-  const q = (document.getElementById('chat-gear-search')?.value || '').toLowerCase().trim();
+  const q = (document.getElementById('chat-gear-search')?.value || '').trim();
   let items = STATE.items || [];
   if (q) {
-    items = items.filter(i => i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q));
+    items = items
+      .map(i => ({ item: i, score: scorePrefixMatch(i, q) }))
+      .filter(e => e.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map(e => e.item);
   }
   listEl.innerHTML = items.slice(0, 40).map(item => {
     const icon = CATEGORY_ICONS[item.category] || '📦';
     const holder = item.current_holder_id ? (STATE.users || []).find(u => u.id === item.current_holder_id) : null;
-    const st = item.status === 'available' ? 'Anbarda' : (holder ? holder.name : 'İstifadədə');
+    const st = item.status === 'available' ? 'S1 Anbar' : (holder ? holder.name : 'İstifadədə');
     return `
       <div class="bulk-ret-row" onclick="attachChatGear('${escapeHtml(item.code)}')">
         <span style="font-size:20px;">${icon}</span>
@@ -2507,32 +3103,46 @@ function attachChatGear(code) {
   };
   closeAllSheets();
   renderChatAttachPreview();
+  updateChatSendMicBtn();
   document.getElementById('chat-message-input')?.focus();
 }
 
 function clearChatAttachments() {
-  pendingChatPhotoFile = null;
-  if (pendingChatPhotoPreviewUrl) {
-    URL.revokeObjectURL(pendingChatPhotoPreviewUrl);
-    pendingChatPhotoPreviewUrl = null;
+  pendingChatMediaFile = null;
+  pendingChatMediaKind = null;
+  pendingChatMediaName = '';
+  if (pendingChatMediaPreviewUrl) {
+    URL.revokeObjectURL(pendingChatMediaPreviewUrl);
+    pendingChatMediaPreviewUrl = null;
   }
   pendingChatGear = null;
-  const photoInp = document.getElementById('chat-photo-input');
-  if (photoInp) photoInp.value = '';
+  ['chat-photo-input', 'chat-video-input', 'chat-audio-input', 'chat-file-input'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
   renderChatAttachPreview();
+  updateChatSendMicBtn();
 }
 
 function renderChatAttachPreview() {
   const el = document.getElementById('chat-attach-preview');
   if (!el) return;
-  if (!pendingChatPhotoFile && !pendingChatGear) {
+  if (!pendingChatMediaFile && !pendingChatGear) {
     el.classList.add('hidden');
     el.innerHTML = '';
     return;
   }
   let parts = [];
-  if (pendingChatPhotoPreviewUrl) {
-    parts.push(`<img src="${pendingChatPhotoPreviewUrl}" style="width:36px; height:36px; border-radius:8px; object-fit:cover;"> <span>📷 Şəkil hazır</span>`);
+  if (pendingChatMediaFile) {
+    if (pendingChatMediaKind === 'image' && pendingChatMediaPreviewUrl) {
+      parts.push(`<img src="${pendingChatMediaPreviewUrl}" style="width:36px; height:36px; border-radius:8px; object-fit:cover;"> <span>📷 Şəkil hazır</span>`);
+    } else if (pendingChatMediaKind === 'video') {
+      parts.push(`<span>🎥 ${escapeHtml(pendingChatMediaName)} (${formatBytes(pendingChatMediaFile.size)})</span>`);
+    } else if (pendingChatMediaKind === 'voice') {
+      parts.push(`<span>🎵 ${escapeHtml(pendingChatMediaName)}</span>`);
+    } else {
+      parts.push(`<span>📄 ${escapeHtml(pendingChatMediaName)} (${formatBytes(pendingChatMediaFile.size)})</span>`);
+    }
   }
   if (pendingChatGear) {
     parts.push(`<span>📦 ${escapeHtml(pendingChatGear.name)} (${escapeHtml(pendingChatGear.code)})</span>`);
@@ -2550,22 +3160,36 @@ async function sendChatMessage() {
   const sendBtn = document.getElementById('chat-send-btn');
   const text = (input?.value || '').trim();
 
-  if (!text && !pendingChatPhotoFile && !pendingChatGear) {
-    showToast("Mesaj yazın və ya şəkil/avadanlıq seçin", "warn");
+  if (!text && !pendingChatMediaFile && !pendingChatGear) {
+    showToast("Mesaj yazın və ya fayl/media seçin", "warn");
     return;
   }
 
   if (sendBtn) sendBtn.disabled = true;
   try {
-    let photoUrl = null;
-    if (pendingChatPhotoFile) {
-      const compressed = await compressImageFile(pendingChatPhotoFile);
+    let mediaUrl = null;
+    let mediaType = null;
+    let fileName = null;
+    let fileSize = 0;
+
+    if (pendingChatMediaFile) {
+      let uploadBlob = pendingChatMediaFile;
+      let uploadName = pendingChatMediaName || 'file.bin';
+      if (pendingChatMediaKind === 'image') {
+        uploadBlob = await compressImageFile(pendingChatMediaFile);
+        uploadName = pendingChatMediaName || 'chat_photo.jpg';
+      }
       const fd = new FormData();
-      fd.append('file', compressed, 'chat_photo.jpg');
-      const upRes = await apiFetch('/api/upload-photo', { method: 'POST', body: fd });
+      fd.append('file', uploadBlob, uploadName);
+      if (pendingChatMediaKind) fd.append('kind_hint', pendingChatMediaKind);
+
+      const upRes = await apiFetch('/api/upload-media', { method: 'POST', body: fd });
       const upData = await upRes.json();
-      if (!upRes.ok) throw new Error(upData.detail || 'Şəkil yüklənmədi');
-      photoUrl = upData.url;
+      if (!upRes.ok) throw new Error(upData.detail || 'Fayl yüklənmədi');
+      mediaUrl = upData.url;
+      mediaType = upData.media_type;
+      fileName = upData.file_name;
+      fileSize = upData.file_size || 0;
     }
 
     const res = await apiFetch('/api/chat/send', {
@@ -2574,7 +3198,11 @@ async function sendChatMessage() {
       body: JSON.stringify({
         channel: activeChatChannel,
         message: text,
-        photo_url: photoUrl,
+        photo_url: mediaType === 'image' ? mediaUrl : null,
+        media_type: mediaType,
+        media_url: mediaUrl,
+        file_name: fileName,
+        file_size: fileSize,
         item_code: pendingChatGear ? pendingChatGear.code : null,
         item_name: pendingChatGear ? pendingChatGear.name : null
       })

@@ -61,6 +61,13 @@ def init_migrations():
         cols = [r[1] for r in c.execute("PRAGMA table_info(users)").fetchall()]
         if "password_hash" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN password_hash TEXT DEFAULT ''")
+
+        item_cols = [r[1] for r in c.execute("PRAGMA table_info(items)").fetchall()]
+        if "active_kit_id" not in item_cols:
+            c.execute("ALTER TABLE items ADD COLUMN active_kit_id TEXT DEFAULT NULL")
+        if "active_kit_name" not in item_cols:
+            c.execute("ALTER TABLE items ADD COLUMN active_kit_name TEXT DEFAULT NULL")
+
         c.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
                 token TEXT PRIMARY KEY,
@@ -80,13 +87,42 @@ def init_migrations():
                 photo_url TEXT,
                 item_code TEXT,
                 item_name TEXT,
+                media_type TEXT,
+                media_url TEXT,
+                file_name TEXT,
+                file_size INTEGER DEFAULT 0,
+                duration_sec INTEGER DEFAULT 0,
                 created_at TEXT NOT NULL
             )
         """)
+        chat_cols = [r[1] for r in c.execute("PRAGMA table_info(chat_messages)").fetchall()]
+        for col_name, col_def in [
+            ("media_type", "TEXT"),
+            ("media_url", "TEXT"),
+            ("file_name", "TEXT"),
+            ("file_size", "INTEGER DEFAULT 0"),
+            ("duration_sec", "INTEGER DEFAULT 0"),
+        ]:
+            if col_name not in chat_cols:
+                c.execute(f"ALTER TABLE chat_messages ADD COLUMN {col_name} {col_def}")
+
         c.execute("CREATE INDEX IF NOT EXISTS idx_chat_channel_time ON chat_messages (channel, created_at)")
+
+        # Consolidate legacy 'baza' studio into S1 if S1 exists (never touches users/passwords/roles/avatars)
+        if c.execute("SELECT 1 FROM studios WHERE id = 's1'").fetchone():
+            c.execute("UPDATE items SET home_location = 's1' WHERE home_location = 'baza'")
+            c.execute("UPDATE items SET current_location = 's1' WHERE current_location = 'baza'")
+            c.execute("DELETE FROM studios WHERE id = 'baza'")
+
         conn.commit()
     finally:
         conn.close()
+
+def checkpoint_wal(conn):
+    try:
+        conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+    except Exception:
+        pass
 
 init_migrations()
 
@@ -154,7 +190,7 @@ class HandoverReq(BaseModel):
 class ReturnReq(BaseModel):
     item_code: str
     user_id: str
-    studio_id: str = "baza"
+    studio_id: str = "s1"
     condition_status: Optional[str] = "good"
     damage_note: Optional[str] = ""
     damage_photo_url: Optional[str] = None
@@ -162,6 +198,11 @@ class ReturnReq(BaseModel):
 class KitCheckoutReq(BaseModel):
     kit_id: str
     user_id: str
+
+class KitReturnReq(BaseModel):
+    kit_id: str
+    studio_id: str = "s1"
+    note: Optional[str] = ""
 
 class ResolveDamageReq(BaseModel):
     damage_id: str
@@ -180,12 +221,18 @@ class CreateKitReq(BaseModel):
     user_id: str
     items: List[KitItemModel]
 
+class KitAddItemsReq(BaseModel):
+    items: List[KitItemModel]
+
+class KitRemoveItemReq(BaseModel):
+    model_name: str
+
 class CreateItemReq(BaseModel):
     name: str
     category: str
     code_prefix: str
     count: int = 1
-    home_location: str = "baza"
+    home_location: str = "s1"
     is_stationary: bool = False
     note: Optional[str] = ""
     user_id: str
@@ -217,7 +264,7 @@ class BulkCheckoutReq(BaseModel):
 
 class BulkReturnReq(BaseModel):
     item_codes: List[str]
-    studio_id: str = "baza"
+    studio_id: str = "s1"
     note: Optional[str] = ""
 
 class BulkHandoverReq(BaseModel):
@@ -228,6 +275,11 @@ class SendChatReq(BaseModel):
     channel: str = "general"
     message: Optional[str] = ""
     photo_url: Optional[str] = None
+    media_type: Optional[str] = None
+    media_url: Optional[str] = None
+    file_name: Optional[str] = None
+    file_size: Optional[int] = 0
+    duration_sec: Optional[int] = 0
     item_code: Optional[str] = None
     item_name: Optional[str] = None
 
@@ -266,6 +318,7 @@ def auth_login(req: LoginReq):
         token = secrets.token_urlsafe(32)
         c.execute("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)", (token, user["id"], now))
         conn.commit()
+        checkpoint_wal(conn)
         return {
             "success": True,
             "token": token,
@@ -302,6 +355,7 @@ def auth_change_password(req: ChangePasswordReq, auth_user: Dict[str, Any] = Dep
         c.execute("BEGIN IMMEDIATE")
         c.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new_pw), auth_user["id"]))
         conn.commit()
+        checkpoint_wal(conn)
         return {"success": True, "message": "Şifrəniz uğurla yeniləndi 🔒"}
     except Exception as e:
         conn.rollback()
@@ -494,6 +548,8 @@ def action_checkout(req: CheckoutReq, auth_user: Dict[str, Any] = Depends(get_au
             UPDATE items 
             SET status = 'in_use',
                 current_holder_id = ?,
+                active_kit_id = NULL,
+                active_kit_name = NULL,
                 last_action_date = ?,
                 last_action_by = ?
             WHERE code = ?
@@ -545,7 +601,7 @@ def action_handover(req: HandoverReq, auth_user: Dict[str, Any] = Depends(get_au
         to_user = auth_user
             
         prev_holder_id = item["current_holder_id"]
-        from_name = "Baza"
+        from_name = "S1 Anbar"
         if prev_holder_id:
             c.execute("SELECT name FROM users WHERE id = ?", (prev_holder_id,))
             u = c.fetchone()
@@ -575,6 +631,8 @@ def action_handover(req: HandoverReq, auth_user: Dict[str, Any] = Depends(get_au
             UPDATE items
             SET status = 'in_use',
                 current_holder_id = ?,
+                active_kit_id = NULL,
+                active_kit_name = NULL,
                 last_action_date = ?,
                 last_action_by = ?
             WHERE code = ?
@@ -628,7 +686,7 @@ def action_return(req: ReturnReq, auth_user: Dict[str, Any] = Depends(get_authen
         
         c.execute("SELECT * FROM studios WHERE id = ?", (req.studio_id,))
         studio = c.fetchone()
-        studio_name = studio["name"] if studio else "Əsas Baza"
+        studio_name = studio["name"] if studio else "S1 — Fatimiyyə"
         
         if req.damage_note or req.damage_photo_url or req.condition_status != "good":
             dmg_id = str(uuid.uuid4())
@@ -652,6 +710,8 @@ def action_return(req: ReturnReq, auth_user: Dict[str, Any] = Depends(get_authen
             UPDATE items
             SET status = 'available',
                 current_holder_id = NULL,
+                active_kit_id = NULL,
+                active_kit_name = NULL,
                 current_location = ?,
                 last_action_date = ?,
                 last_action_by = ?
@@ -710,6 +770,8 @@ def action_bulk_checkout(req: BulkCheckoutReq, auth_user: Dict[str, Any] = Depen
                 UPDATE items
                 SET status = 'in_use',
                     current_holder_id = ?,
+                    active_kit_id = NULL,
+                    active_kit_name = NULL,
                     last_action_date = ?,
                     last_action_by = ?
                 WHERE code = ?
@@ -750,7 +812,7 @@ def action_bulk_return(req: BulkReturnReq, auth_user: Dict[str, Any] = Depends(g
         c.execute("BEGIN IMMEDIATE")
         c.execute("SELECT * FROM studios WHERE id = ?", (req.studio_id,))
         studio = c.fetchone()
-        studio_name = studio["name"] if studio else "Əsas Baza"
+        studio_name = studio["name"] if studio else "S1 — Fatimiyyə"
 
         items_to_ret = []
         for code in codes:
@@ -767,6 +829,8 @@ def action_bulk_return(req: BulkReturnReq, auth_user: Dict[str, Any] = Depends(g
                 UPDATE items
                 SET status = 'available',
                     current_holder_id = NULL,
+                    active_kit_id = NULL,
+                    active_kit_name = NULL,
                     current_location = ?,
                     last_action_date = ?,
                     last_action_by = ?
@@ -817,7 +881,7 @@ def action_bulk_handover(req: BulkHandoverReq, auth_user: Dict[str, Any] = Depen
             prev_holder_id = item["current_holder_id"]
             if prev_holder_id == auth_user["id"]:
                 continue
-            from_name = "Baza"
+            from_name = "S1 Anbar"
             if prev_holder_id:
                 u = c.execute("SELECT name FROM users WHERE id = ?", (prev_holder_id,)).fetchone()
                 if u:
@@ -827,6 +891,8 @@ def action_bulk_handover(req: BulkHandoverReq, auth_user: Dict[str, Any] = Depen
                 UPDATE items
                 SET status = 'in_use',
                     current_holder_id = ?,
+                    active_kit_id = NULL,
+                    active_kit_name = NULL,
                     last_action_date = ?,
                     last_action_by = ?
                 WHERE code = ?
@@ -927,10 +993,12 @@ def action_kit_checkout(req: KitCheckoutReq, auth_user: Dict[str, Any] = Depends
                 UPDATE items 
                 SET status = 'in_use',
                     current_holder_id = ?,
+                    active_kit_id = ?,
+                    active_kit_name = ?,
                     last_action_date = ?,
                     last_action_by = ?
                 WHERE code = ?
-            """, (user["id"], now, f"{user['name']} ({kit['name']})", unit["code"]))
+            """, (user["id"], kit["id"], kit["name"], now, f"{user['name']} ({kit['name']})", unit["code"]))
             
             c.execute("""
                 INSERT INTO history (
@@ -947,6 +1015,80 @@ def action_kit_checkout(req: KitCheckoutReq, auth_user: Dict[str, Any] = Depends
             "success": True,
             "message": f"'{kit['name']}' üzrə {len(selected_units)} ədəd avadanlıq 1 toxunuşla adınıza keçirildi!",
             "units_count": len(selected_units)
+        }
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.post("/api/action/kit/return")
+def action_kit_return(req: KitReturnReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    conn = get_db()
+    c = conn.cursor()
+    now = datetime.now().isoformat()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        kit = c.execute("SELECT * FROM kits WHERE id = ?", (req.kit_id,)).fetchone()
+        if not kit:
+            raise HTTPException(status_code=404, detail="Dəst tapılmadı")
+
+        studio = c.execute("SELECT * FROM studios WHERE id = ?", (req.studio_id,)).fetchone()
+        studio_name = studio["name"] if studio else "S1 — Fatimiyyə"
+
+        rows = c.execute("""
+            SELECT * FROM items
+            WHERE active_kit_id = ? AND current_holder_id = ? AND status = 'in_use'
+        """, (req.kit_id, auth_user["id"])).fetchall()
+
+        if not rows and auth_user.get("role") == "ADMIN":
+            rows = c.execute("""
+                SELECT * FROM items
+                WHERE active_kit_id = ? AND status = 'in_use'
+            """, (req.kit_id,)).fetchall()
+
+        if not rows:
+            # Fallback for items taken as kit before active_kit_id column existed
+            rows = c.execute("""
+                SELECT * FROM items
+                WHERE current_holder_id = ? AND status = 'in_use' AND last_action_by LIKE ?
+            """, (auth_user["id"], f"%({kit['name']})%")).fetchall()
+
+        if not rows:
+            raise HTTPException(status_code=404, detail="Bu dəst üzrə üzərinizdə aktiv avadanlıq tapılmadı")
+
+        for item in rows:
+            c.execute("""
+                UPDATE items
+                SET status = 'available',
+                    current_holder_id = NULL,
+                    active_kit_id = NULL,
+                    active_kit_name = NULL,
+                    current_location = ?,
+                    last_action_date = ?,
+                    last_action_by = ?
+                WHERE code = ?
+            """, (req.studio_id, now, f"{auth_user['name']} ({kit['name']} dəsti qaytarıldı)", item["code"]))
+
+            c.execute("""
+                INSERT INTO history (
+                    id, action, item_code, item_name, unit_number,
+                    user_id, user_name, studio_name, note, timestamp
+                ) VALUES (?, 'kit_return', ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                str(uuid.uuid4()), item["code"], item["name"], item["unit_number"],
+                auth_user["id"], auth_user["name"], studio_name,
+                req.note or f"Dəst olaraq qaytarıldı: {kit['name']}", now
+            ))
+
+        conn.commit()
+        return {
+            "success": True,
+            "count": len(rows),
+            "message": f"'{kit['name']}' dəsti ({len(rows)} ədəd) bir dəfəlik {studio_name} məkanına qaytarıldı!"
         }
     except HTTPException:
         conn.rollback()
@@ -1100,6 +1242,45 @@ def action_resolve_damage(req: ResolveDamageReq, auth_user: Dict[str, Any] = Dep
     finally:
         conn.close()
 
+@app.post("/api/damages/delete/{damage_id}")
+def delete_damage_record(damage_id: str, admin_user: Dict[str, Any] = Depends(require_admin_user)):
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute("SELECT * FROM damages WHERE id = ?", (damage_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Qeyd tapılmadı")
+        if not row["resolved"]:
+            raise HTTPException(status_code=400, detail="Yalnız təmir olunmuş (həll edilmiş) qeydləri tarixçədən silmək olar")
+        c.execute("DELETE FROM damages WHERE id = ?", (damage_id,))
+        conn.commit()
+        return {"success": True, "message": "Təmir qeydi tarixçədən silindi"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.post("/api/damages/clear-resolved")
+def clear_resolved_damages(admin_user: Dict[str, Any] = Depends(require_admin_user)):
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        cnt = c.execute("SELECT COUNT(*) FROM damages WHERE resolved = 1").fetchone()[0]
+        c.execute("DELETE FROM damages WHERE resolved = 1")
+        conn.commit()
+        return {"success": True, "count": cnt, "message": f"{cnt} ədəd təmir olunmuş qeyd tarixçədən təmizləndi"}
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
 # ==================== ADMIN: KITS & GEAR MANAGEMENT ====================
 
 @app.post("/api/kits/create")
@@ -1124,6 +1305,65 @@ def admin_create_kit(req: CreateKitReq, admin_user: Dict[str, Any] = Depends(req
             
         conn.commit()
         return {"success": True, "message": f"'{req.name}' dəsti uğurla yaradıldı", "kit_id": kit_id}
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.post("/api/kits/{kit_id}/add-items")
+def kit_add_items(kit_id: str, req: KitAddItemsReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    if auth_user.get("role") == "VIEWER":
+        raise HTTPException(status_code=403, detail="Viewer rejimində dəstə əlavə etmək olmaz")
+    if not req.items:
+        raise HTTPException(status_code=400, detail="Əlavə ediləcək avadanlıq seçilməyib")
+
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        kit = c.execute("SELECT * FROM kits WHERE id = ?", (kit_id,)).fetchone()
+        if not kit:
+            raise HTTPException(status_code=404, detail="Dəst tapılmadı")
+
+        for item in req.items:
+            qty = max(1, int(item.quantity or 1))
+            existing = c.execute(
+                "SELECT id, quantity FROM kit_items WHERE kit_id = ? AND model_name = ?",
+                (kit_id, item.model_name)
+            ).fetchone()
+            if existing:
+                c.execute(
+                    "UPDATE kit_items SET quantity = quantity + ? WHERE id = ?",
+                    (qty, existing["id"])
+                )
+            else:
+                c.execute(
+                    "INSERT INTO kit_items (kit_id, category, model_name, quantity) VALUES (?, ?, ?, ?)",
+                    (kit_id, item.category, item.model_name, qty)
+                )
+        conn.commit()
+        return {"success": True, "message": f"Avadanlıqlar '{kit['name']}' dəstinə əlavə edildi!"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.post("/api/kits/{kit_id}/remove-item")
+def kit_remove_item(kit_id: str, req: KitRemoveItemReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
+    if auth_user.get("role") == "VIEWER":
+        raise HTTPException(status_code=403, detail="Viewer rejimində dəstdən silmək olmaz")
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("DELETE FROM kit_items WHERE kit_id = ? AND model_name = ?", (kit_id, req.model_name))
+        conn.commit()
+        return {"success": True, "message": f"'{req.model_name}' dəstdən çıxarıldı"}
     except Exception as e:
         conn.rollback()
         raise HTTPException(status_code=500, detail=str(e))
@@ -1291,6 +1531,30 @@ def admin_get_item_history(item_code: str, admin_user: Dict[str, Any] = Depends(
     finally:
         conn.close()
 
+@app.post("/api/history/delete/{history_id}")
+def admin_delete_history_entry(history_id: str, admin_user: Dict[str, Any] = Depends(require_admin_user)):
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("DELETE FROM history WHERE id = ?", (history_id,))
+        conn.commit()
+        return {"success": True, "message": "Tarixçə qeydi silindi"}
+    finally:
+        conn.close()
+
+@app.post("/api/history/clear-damage-logs")
+def admin_clear_damage_history_logs(admin_user: Dict[str, Any] = Depends(require_admin_user)):
+    conn = get_db()
+    c = conn.cursor()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("DELETE FROM history WHERE action IN ('damage_report', 'damage_resolved')")
+        conn.commit()
+        return {"success": True, "message": "Təmir / zədə tarixçə qeydləri təmizləndi"}
+    finally:
+        conn.close()
+
 @app.post("/api/users/update")
 def update_users(req: UpdateUsersReq, auth_user: Dict[str, Any] = Depends(get_authenticated_user)):
     is_admin = auth_user.get("role") == "ADMIN"
@@ -1319,6 +1583,7 @@ def update_users(req: UpdateUsersReq, auth_user: Dict[str, Any] = Depends(get_au
                 WHERE id = ?
             """, (u["name"], new_role, u.get("phone"), u.get("avatar"), u["id"]))
         conn.commit()
+        checkpoint_wal(conn)
         return {"success": True, "message": "İstifadəçi məlumatları yeniləndi"}
     except HTTPException:
         conn.rollback()
@@ -1346,6 +1611,87 @@ async def upload_photo(
     with open(dest_path, "wb") as buffer:
         shutil.copyfileobj(upload.file, buffer)
     return {"url": f"/uploads/{unique_fn}"}
+
+@app.post("/api/upload-media")
+async def upload_chat_media(
+    file: UploadFile = File(...),
+    kind_hint: Optional[str] = Form(None),
+    auth_user: Dict[str, Any] = Depends(get_authenticated_user)
+):
+    orig_name = os.path.basename(file.filename or "fayl")
+    ext = os.path.splitext(orig_name)[1].lower()
+    blocked_exts = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".sh", ".msi", ".dll", ".html", ".htm", ".svg", ".js"}
+    if ext in blocked_exts:
+        raise HTTPException(status_code=400, detail="Bu fayl növünə təhlükəsizlik səbəbilə icazə verilmir")
+
+    image_exts = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic"}
+    voice_exts = {".webm", ".ogg", ".oga", ".mp3", ".m4a", ".wav", ".aac", ".opus"}
+    video_exts = {".mp4", ".mov", ".m4v", ".mkv", ".avi"}
+
+    content_type = (file.content_type or "").lower()
+    if kind_hint in ("voice", "video", "image", "file"):
+        media_type = kind_hint
+    elif ext in image_exts or content_type.startswith("image/"):
+        media_type = "image"
+    elif ext in video_exts or content_type.startswith("video/"):
+        media_type = "video"
+    elif ext in voice_exts or content_type.startswith("audio/"):
+        media_type = "voice"
+    else:
+        media_type = "file"
+
+    if not ext:
+        ext = {"image": ".jpg", "voice": ".webm", "video": ".mp4", "file": ".bin"}[media_type]
+
+    data = await file.read()
+    max_bytes = 35 * 1024 * 1024
+    if len(data) > max_bytes:
+        raise HTTPException(status_code=413, detail="Fayl ölçüsü 35 MB-dan böyük ola bilməz")
+
+    unique_fn = f"chat_{media_type}_{uuid.uuid4().hex[:10]}{ext}"
+    dest_path = os.path.join(UPLOADS_DIR, unique_fn)
+    with open(dest_path, "wb") as f:
+        f.write(data)
+
+    return {
+        "success": True,
+        "url": f"/uploads/{unique_fn}",
+        "media_type": media_type,
+        "file_name": orig_name,
+        "file_size": len(data)
+    }
+
+@app.post("/api/backup/restore")
+async def import_backup(file: UploadFile = File(...), admin_user: Dict[str, Any] = Depends(require_admin_user)):
+    raw = await file.read()
+    if len(raw) < 100 or not raw.startswith(b"SQLite format 3\x00"):
+        raise HTTPException(status_code=400, detail="Etibarlı SQLite (.db) backup faylı deyil")
+    tmp_restore = DB_PATH + ".restore_tmp"
+    with open(tmp_restore, "wb") as f:
+        f.write(raw)
+    try:
+        test_conn = sqlite3.connect(tmp_restore)
+        u_cnt = test_conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        test_conn.close()
+        if u_cnt <= 0:
+            raise HTTPException(status_code=400, detail="Backup faylında istifadəçi cədvəli boşdur")
+        shutil.move(tmp_restore, DB_PATH)
+        for suf in ("-wal", "-shm"):
+            if os.path.exists(DB_PATH + suf):
+                try:
+                    os.remove(DB_PATH + suf)
+                except Exception:
+                    pass
+        init_migrations()
+        return {"success": True, "message": f"Baza nüsxəsi bərpa edildi ({u_cnt} istifadəçi)!"}
+    except HTTPException:
+        if os.path.exists(tmp_restore):
+            os.remove(tmp_restore)
+        raise
+    except Exception as e:
+        if os.path.exists(tmp_restore):
+            os.remove(tmp_restore)
+        raise HTTPException(status_code=400, detail=f"Bərpa xətası: {e}")
 
 @app.get("/api/backup")
 def export_backup(token: Optional[str] = None, x_auth_token: Optional[str] = Header(None)):
@@ -1414,10 +1760,15 @@ def send_chat_message(req: SendChatReq, auth_user: Dict[str, Any] = Depends(get_
     norm_ch = _normalize_chat_channel(req.channel, auth_user["id"])
     text = (req.message or "").strip()
     photo_url = (req.photo_url or "").strip() or None
+    media_type = (req.media_type or "").strip() or ("image" if photo_url else None)
+    media_url = (req.media_url or "").strip() or photo_url
+    file_name = (req.file_name or "").strip() or None
+    file_size = int(req.file_size or 0)
+    duration_sec = int(req.duration_sec or 0)
     item_code = (req.item_code or "").strip() or None
     item_name = (req.item_name or "").strip() or None
 
-    if not text and not photo_url and not item_code:
+    if not text and not media_url and not item_code:
         raise HTTPException(status_code=400, detail="Boş mesaj göndərmək olmaz")
     if len(text) > 1500:
         raise HTTPException(status_code=400, detail="Mesaj çox uzundur (maksimum 1500 simvol)")
@@ -1435,12 +1786,14 @@ def send_chat_message(req: SendChatReq, auth_user: Dict[str, Any] = Depends(get_
         c.execute("""
             INSERT INTO chat_messages (
                 id, channel, sender_id, sender_name, sender_role, sender_avatar,
-                message, photo_url, item_code, item_name, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                message, photo_url, item_code, item_name,
+                media_type, media_url, file_name, file_size, duration_sec, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             msg_id, norm_ch, auth_user["id"], auth_user["name"],
             auth_user.get("role") or "OPERATOR", auth_user.get("avatar") or "👤",
-            text, photo_url, item_code, item_name, now
+            text, photo_url, item_code, item_name,
+            media_type, media_url, file_name, file_size, duration_sec, now
         ))
         conn.commit()
         created = {
@@ -1454,6 +1807,11 @@ def send_chat_message(req: SendChatReq, auth_user: Dict[str, Any] = Depends(get_
             "photo_url": photo_url,
             "item_code": item_code,
             "item_name": item_name,
+            "media_type": media_type,
+            "media_url": media_url,
+            "file_name": file_name,
+            "file_size": file_size,
+            "duration_sec": duration_sec,
             "created_at": now
         }
         return {"success": True, "message_obj": created}
