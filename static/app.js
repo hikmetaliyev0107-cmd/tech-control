@@ -795,7 +795,7 @@ function renderCatalog() {
     const units = grp.units;
     const icon = CATEGORY_ICONS[grp.category] || '📦';
 
-    // Single-unit model: keep compact vertical tile
+    // Single-unit model: matches exact same sleek horizontal card layout as grouped cards
     if (units.length === 1) {
       const item = units[0];
       const isAvail = item.status === 'available';
@@ -808,9 +808,9 @@ function renderCatalog() {
         ? `<span class="tag-badge tag-avail">📸 Məndə</span>`
         : isAvail
         ? `<span class="tag-badge tag-avail">✅ Hazır</span>`
-        : `<span class="tag-badge tag-inuse">🔴 ${holderName.split(' ')[0]}</span>`;
+        : `<span class="tag-badge tag-inuse">🔴 ${escapeHtml(holderName.split(' ')[0])}</span>`;
       if (bulkSelectMode && isAvail) {
-        topBadge = `<span class="tag-badge ${isChecked ? 'tag-avail' : ''}" style="font-size:12px;">${isChecked ? '☑️ Seçildi' : '⬜ Seç'}</span>`;
+        topBadge = `<span class="tag-badge ${isChecked ? 'tag-avail' : ''}" style="font-size:11px;">${isChecked ? '☑️ Seçildi' : '⬜ Seç'}</span>`;
       }
 
       let extraTags = '';
@@ -820,32 +820,36 @@ function renderCatalog() {
 
       let actionBtn = '';
       if (bulkSelectMode && isAvail) {
-        actionBtn = `<button class="btn-grab-touch tile-action-btn" style="${isChecked ? 'background:var(--green);' : 'background:var(--bg-base); color:var(--text-primary); border:1px solid var(--border-highlight); box-shadow:none;'}" onclick="event.stopPropagation(); toggleBulkCode('${item.code}')">${isChecked ? '☑️ Seçildi' : '➕ Seç'}</button>`;
+        actionBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 12px; font-size:11px; ${isChecked ? 'background:var(--green);' : 'background:var(--bg-base); color:var(--text-primary); border:1px solid var(--border-highlight); box-shadow:none;'}" onclick="event.stopPropagation(); toggleBulkCode('${item.code}')">${isChecked ? '☑️ Seçildi' : '➕ Seç'}</button>`;
       } else if (isMine) {
-        actionBtn = `<button class="mg-return-btn tile-action-btn" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">↩ Qaytar</button>`;
+        actionBtn = `<button type="button" class="mg-return-btn" style="padding:7px 12px; font-size:11px;" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">↩ Qaytar</button>`;
       } else if (isAvail) {
-        actionBtn = `<button class="btn-grab-touch tile-action-btn" onclick="event.stopPropagation(); executeOneTouchGrab('${item.code}')">✋ GÖTÜR</button>`;
+        actionBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 12px; font-size:11px;" onclick="event.stopPropagation(); executeOneTouchGrab('${item.code}')">✋ Götür</button>`;
       } else {
-        actionBtn = `<button class="btn-transfer-touch tile-action-btn" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">🤝 Təhvil Al</button>`;
+        actionBtn = `<button type="button" class="btn-transfer-touch" style="padding:7px 12px; font-size:11px;" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">🤝 Təhvil Al</button>`;
       }
 
       const statusClass = (item.condition === 'broken') ? 'is-broken' : isMine ? 'is-mine' : isAvail ? 'is-avail' : 'is-inuse';
       const tileClick = (bulkSelectMode && isAvail) ? `toggleBulkCode('${item.code}')` : `openGearDetails('${item.code}')`;
 
       return `
-        <div class="gear-row gear-tile ${statusClass} ${isChecked ? 'bulk-selected' : ''}" onclick="${tileClick}">
-          <div class="gr-top-row">
-            <div class="gr-icon">${icon}</div>
-            ${topBadge}
-          </div>
-          <div class="gr-info">
-            <div class="gr-title" title="${escapeHtml(item.name)}">${escapeHtml(item.name)} #${String(item.unit_number).padStart(2, '0')}</div>
-            <div class="gr-meta">
-              <span class="gr-code-pill">${escapeHtml(item.code)}</span>
-              ${extraTags}
+        <div class="gear-row gear-tile gear-group-card ${statusClass} ${isChecked ? 'bulk-selected' : ''}" onclick="${tileClick}">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; width:100%;">
+            <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+              <div class="gr-icon">${icon}</div>
+              <div style="min-width:0;">
+                <div class="gr-title" title="${escapeHtml(item.name)}">${escapeHtml(item.name)} #${String(item.unit_number).padStart(2, '0')}</div>
+                <div class="gr-meta" style="margin-top:3px;">
+                  ${topBadge}
+                  <span class="gr-code-pill">${escapeHtml(item.code)}</span>
+                  ${extraTags}
+                </div>
+              </div>
+            </div>
+            <div class="gear-group-header-actions">
+              ${actionBtn}
             </div>
           </div>
-          <div class="gr-action">${actionBtn}</div>
         </div>
       `;
     }

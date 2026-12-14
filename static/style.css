@@ -557,19 +557,15 @@ body {
   box-shadow: 0 4px 14px var(--orange-glow);
 }
 
-/* ==================== VERTICAL HARDWARE TILES GRID ==================== */
+/* ==================== UNIFIED HARDWARE CARDS GRID ==================== */
 .gear-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: 1fr;
   gap: 10px;
 }
 
-@media (max-width: 360px) {
-  .gear-grid { grid-template-columns: 1fr; }
-}
-
-@media (min-width: 640px) {
-  .gear-grid { grid-template-columns: repeat(3, 1fr); gap: 14px; }
+@media (min-width: 720px) {
+  .gear-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
   #people-container, #kits-container, #studios-container {
     display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; align-items: start;
   }
@@ -638,7 +634,6 @@ body {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 36px;
 }
 
 .gr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
@@ -1280,14 +1275,9 @@ body {
 }
 .chat-send-btn:active { transform: scale(0.92); }
 
-/* ==================== GROUPED CATALOG DROPDOWNS & KIT ACTIONS (v14.0) ==================== */
+/* ==================== GROUPED CATALOG DROPDOWNS & KIT ACTIONS (v15.0) ==================== */
 .gear-group-card {
-  grid-column: 1 / -1;
-}
-@media (min-width: 680px) {
-  .gear-group-card {
-    grid-column: span 2;
-  }
+  width: 100%;
 }
 
 .gear-group-header-actions {
