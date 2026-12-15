@@ -11,12 +11,24 @@ on:
       - '.github/workflows/build-capacitor-ios.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-ios:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Select latest Xcode 26 on macos-15
+        run: |
+          ls -d /Applications/Xcode*.app
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+          xcodebuild -version
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
@@ -35,7 +47,6 @@ jobs:
       - name: Build Unsigned iOS App (Xcode)
         working-directory: mobile-app/ios/App
         run: |
-          xcodebuild -version
           xcodebuild -project App.xcodeproj \
             -scheme App \
             -configuration Release \
@@ -55,8 +66,20 @@ jobs:
           zip -qry ../TechControl.ipa Payload
           ls -lh ../TechControl.ipa
 
-      - name: Upload TechControl iOS IPA
+      - name: Upload TechControl iOS IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: TechControl-Capacitor-iOS-IPA
           path: mobile-app/ios/App/build/TechControl.ipa
+
+      - name: Publish TechControl.ipa to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest mobile-app/ios/App/build/TechControl.ipa --clobber
+          else
+            gh release create ios-latest mobile-app/ios/App/build/TechControl.ipa \
+              --title "TechControl iOS IPA (Unsigned)" \
+              --notes "Capacitor 9 unsigned iOS IPA for Sideloadly / AltStore / Xcode."
+          fi
