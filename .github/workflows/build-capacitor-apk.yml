@@ -29,12 +29,11 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK (API 37 for Capacitor 9)
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 37 & Build Tools
+      - name: Accept Android SDK Licenses & Install Platform 37
         run: |
-          sdkmanager "platforms;android-37" "build-tools;36.0.0"
+          SDK_MGR="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK_MGR" --licenses > /dev/null || true
+          "$SDK_MGR" "platform-tools" "platforms;android-37"
 
       - name: Sync Capacitor www assets and Android project
         working-directory: mobile-app
