@@ -69,14 +69,30 @@
       WhatsApp / Telegram / Instagram pəncərəsinin içindən tətbiq quraşdırılmır. Yuxarı sağdakı <strong>⋮</strong> (və ya altdakı <strong>🧭 Safari/Chrome-da aç</strong>) düyməsini basıb linki əsas brauzerdə açın.
     </div>
 
-    <div id="card-pwa" class="card" style="border-color: rgba(249, 115, 22, 0.45);">
-      <div class="card-title">📲 Mobil Tətbiq Kimi Quraşdır (Tövsiyə)</div>
+    <div id="card-apk" class="card" style="border-color: rgba(249, 115, 22, 0.45);">
+      <div class="card-title">🤖 Android Tətbiqi — TechControl.apk</div>
+      <span class="badge">Tam Müstəqil Native App · Brauzer Linki Açmır</span>
+      <p class="card-desc">
+        Bütün ekranları tətbiqin öz daxilində olan rəsmi Android `.apk` faylını yükləyib quraşdırın (<strong>~4.8 MB</strong>).
+        <br><span style="font-size:12px;">Qeyd: Əvvəldən köhnə versiya quraşdırılıbsa, əvvəl onu silib sonra bunu quraşdırın.</span>
+      </p>
+      <a href="/api/apk/techcontrol.apk" class="btn btn-orange" style="margin-bottom: 10px;">⬇️ TechControl.apk Yüklə (Android)</a>
+      <div class="steps-box">
+        <strong>Quraşdırma qaydası:</strong><br>
+        1. Yüklənən <strong>TechControl.apk</strong> faylını açın.<br>
+        2. Telefon «Naməlum mənbə / Bu mənbədən icazə ver» soruşsa təsdiqləyin.<br>
+        3. <strong>Quraşdır (Install)</strong> basın — tətbiq birbaşa açılacaq!
+      </div>
+    </div>
+
+    <div id="card-pwa" class="card">
+      <div class="card-title">🍎 iPhone / iPad (və ya PWA Quraşdırma)</div>
       <span class="badge">Tam Ekran App · Kamera, Səs və Bildiriş İşlək</span>
       <p class="card-desc">
-        Tətbiqi birbaşa telefonun əsas ekranına quraşdırın. Brauzer zolağı olmur və bütün yenilənmələr avtomatik gəlir.
+        iPhone / iPad istifadəçiləri üçün Safari üzərindən əsas ekrana əlavə etmə yolu (və ya Android-də əlavə seçim).
       </p>
-      <button id="btn-install-pwa" class="btn btn-orange" onclick="triggerInstall()" style="margin-bottom: 12px;">
-        ⚡ Tətbiqi Quraşdır
+      <button id="btn-install-pwa" class="btn btn-outline" onclick="triggerInstall()" style="margin-bottom: 12px;">
+        📲 Əsas Ekrana Əlavə Et (PWA)
       </button>
       <div id="guide-ios" class="steps-box" style="display:none; margin-bottom: 8px;">
         <strong>🍎 iPhone / iPad (Safari):</strong><br>
@@ -85,16 +101,9 @@
         3. Sağ yuxarıda <strong>Əlavə Et</strong> basın — hazır!
       </div>
       <div id="guide-android" class="steps-box">
-        <strong>🤖 Android (Chrome):</strong><br>
-        1. Yuxarıdakı <strong>«Tətbiqi Quraşdır»</strong> düyməsinə basın.<br>
-        2. Açılmasa, sağ üst küncdəki <strong>⋮</strong> menyusundan <strong>«Tətbiqi quraşdır»</strong> seçin.
+        <strong>🤖 Android Alternativi (Chrome PWA):</strong><br>
+        APK yerinə Chrome-dan quraşdırmaq istəsəniz yuxarıdakı düyməyə və ya sağ üst <strong>⋮ → «Tətbiqi quraşdır»</strong> seçiminə toxunun.
       </div>
-    </div>
-
-    <div id="card-apk" class="card">
-      <div class="card-title">📦 Android APK Faylı (Birbaşa Quraşdırma)</div>
-      <p class="card-desc">Android telefonunuza birbaşa `.apk` quraşdırmaq istəyirsinizsə yükləyin (ilk açılışda server oyanana qədər 15–30 san gözləyə bilər).</p>
-      <a href="/api/apk/techcontrol.apk" class="btn btn-outline">⬇️ TechControl.apk Yüklə</a>
     </div>
 
     <a href="/" class="back-link">← Tətbiqə Qayıt</a>
