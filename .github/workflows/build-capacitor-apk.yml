@@ -29,11 +29,15 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Accept Android SDK Licenses & Install Platform 37
+      - name: Accept Android SDK Licenses & Install Platform 37.0
         run: |
-          SDK_MGR="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDK_MGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDK_MGR" --licenses > /dev/null || true
-          "$SDK_MGR" "platform-tools" "platforms;android-37"
+          "$SDK_MGR" "platform-tools" "platforms;android-37.0"
+          if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+          fi
 
       - name: Sync Capacitor www assets and Android project
         working-directory: mobile-app
@@ -53,5 +57,5 @@ jobs:
         with:
           name: TechControl-Capacitor-APKs
           path: |
-            mobile-app/android/app/build/outputs/apk/debug/app-debug.apk
-            mobile-app/android/app/build/outputs/apk/release/app-release-unsigned.apk
+            mobile-app/android/app/build/outputs/apk/debug/*.apk
+            mobile-app/android/app/build/outputs/apk/release/*.apk
