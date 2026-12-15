@@ -48,5 +48,13 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Avadanlıq və zədə şəkillərini çəkmək üçün kamera icazəsi lazımdır.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Çatda səsli mesaj göndərmək üçün mikrofon icazəsi lazımdır.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Qalereyadan şəkil və fayl seçmək üçün icazə lazımdır.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Şəkilləri yadda saxlamaq üçün icazə lazımdır.</string>
 </dict>
 </plist>
