@@ -4,17 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="TechControl">
-  <meta name="theme-color" content="#f4f6fa">
+  <meta name="theme-color" content="#f4f6fb">
   <title>Tech Control — Avadanlıq İdarəetmə Sistemi</title>
   <link rel="manifest" href="/static/manifest.json">
-  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png">
   <link rel="icon" type="image/png" href="/static/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=15.0">
+  <link rel="stylesheet" href="/static/style.css?v=16.0">
 </head>
 <body data-theme="light">
 
@@ -72,7 +73,7 @@
         <button class="sheet-btn outline" onclick="backToUserSelect()">⬅️ Başqa İstifadəçi Seç</button>
       </div>
 
-      <div style="margin-top: 18px; display:flex; flex-direction:column; gap:8px; align-items:center;">
+      <div id="splash-install-wrap" style="margin-top: 18px; display:flex; flex-direction:column; gap:8px; align-items:center;">
         <button id="splash-install-btn" class="sheet-btn orange" onclick="promptInstallApp()" style="display:none; padding:10px 16px; font-size:13px;">
           📲 Telefonuna Tətbiq Kimi Quraşdır
         </button>
@@ -104,7 +105,7 @@
           <span id="hdr-chat-badge" class="chat-unread-dot hidden"></span>
         </button>
         <button class="theme-toggle-btn" onclick="toggleTheme()" title="Temanı Dəyiş">🌓</button>
-        <a href="/download" class="theme-toggle-btn" title="APK Yüklə" style="text-decoration: none;">📲</a>
+        <a id="hdr-install-link" href="/download" class="theme-toggle-btn" title="Mobil App / APK" style="text-decoration: none;">📲</a>
       </div>
     </header>
 
@@ -381,11 +382,11 @@
         <div class="nav-tab-icon">🎒</div>
         <div class="nav-tab-label">Dəstlər</div>
       </div>
-      <div class="nav-tab-btn" data-tab="studios" onclick="switchNavTab('studios')">
+      <div class="nav-tab-btn desktop-only-nav" data-tab="studios" onclick="switchNavTab('studios')">
         <div class="nav-tab-icon">🏢</div>
         <div class="nav-tab-label">Studiya</div>
       </div>
-      <div class="nav-tab-btn" data-tab="damages" onclick="switchNavTab('damages')">
+      <div class="nav-tab-btn desktop-only-nav" data-tab="damages" onclick="switchNavTab('damages')">
         <div class="nav-tab-icon">⚠️</div>
         <div class="nav-tab-label">Zədə</div>
       </div>
@@ -393,9 +394,13 @@
         <div class="nav-tab-icon">💬<span id="nav-chat-badge" class="nav-badge hidden"></span></div>
         <div class="nav-tab-label">Çat</div>
       </div>
-      <div class="nav-tab-btn" id="nav-btn-admin" data-tab="admin" onclick="switchNavTab('admin')">
+      <div class="nav-tab-btn desktop-only-nav" id="nav-btn-admin" data-tab="admin" onclick="switchNavTab('admin')">
         <div class="nav-tab-icon">⚙️</div>
         <div class="nav-tab-label">İdarə</div>
+      </div>
+      <div class="nav-tab-btn mobile-only-nav" id="nav-btn-more" onclick="openMobileMoreSheet()">
+        <div class="nav-tab-icon">☰</div>
+        <div class="nav-tab-label">Digər</div>
       </div>
     </nav>
   </div>
@@ -825,6 +830,35 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=15.0"></script>
+  <!-- SHEET: MOBILE MORE / DRAWER MENU -->
+  <div id="sheet-mobile-more" class="sheet-overlay">
+    <div class="sheet-panel">
+      <div class="sheet-drag-handle"></div>
+      <div style="font-size: 17px; font-weight: 900; margin-bottom: 12px;">☰ Bölmələr və Ayarlar</div>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button type="button" class="sheet-btn outline" onclick="closeAllSheets(); switchNavTab('studios')">
+          🏢 Studiyalar və Məkanlar
+        </button>
+        <button type="button" class="sheet-btn outline" onclick="closeAllSheets(); switchNavTab('damages')">
+          ⚠️ Zədələr və Təmir <span id="more-dmg-badge" class="tag-badge tag-dmg hidden" style="margin-left:6px;">0</span>
+        </button>
+        <button type="button" id="more-admin-btn" class="sheet-btn orange hidden" onclick="closeAllSheets(); switchNavTab('admin')">
+          ⚙️ Admin İdarəetmə Paneli
+        </button>
+        <button type="button" class="sheet-btn outline" onclick="closeAllSheets(); openProfileSheet()">
+          👤 Profilim, Avatar və Şifrə
+        </button>
+        <button type="button" class="sheet-btn outline" onclick="toggleTheme()">
+          🌓 Temanı Dəyiş (Açıq / Tünd)
+        </button>
+        <a id="more-install-btn" href="/download" class="sheet-btn outline" style="text-decoration:none;">
+          📲 Telefonuma Tətbiq Kimi Quraşdır / APK
+        </a>
+        <button type="button" class="sheet-btn outline" onclick="closeAllSheets()">Bağla</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=16.0"></script>
 </body>
 </html>

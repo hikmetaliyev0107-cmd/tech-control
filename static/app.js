@@ -169,12 +169,27 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
   }
 }
 
+function isStandaloneApp() {
+  return Boolean(
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true ||
+    document.referrer.includes('android-app://')
+  );
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   // Load saved theme (default Clean Daylight White)
   const savedTheme = localStorage.getItem('tc_theme_v10') || 'light';
   document.body.setAttribute('data-theme', savedTheme);
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', savedTheme === 'light' ? '#f4f6fa' : '#050509');
+  if (metaTheme) metaTheme.setAttribute('content', savedTheme === 'light' ? '#f4f6fb' : '#07080d');
+
+  // Hide redundant install prompts when already running as an installed iOS/Android app
+  if (isStandaloneApp()) {
+    document.getElementById('hdr-install-link')?.classList.add('hidden');
+    document.getElementById('splash-install-wrap')?.classList.add('hidden');
+    document.getElementById('more-install-btn')?.classList.add('hidden');
+  }
 
   // Load saved session token & user
   AUTH_TOKEN = localStorage.getItem('tc_token');
@@ -512,6 +527,12 @@ function enterMainApp() {
   document.getElementById('main-app')?.classList.remove('hidden');
   updateUserHeader();
   renderAllViews();
+
+  const urlTab = new URLSearchParams(window.location.search).get('tab');
+  if (urlTab && ['catalog', 'people', 'kits', 'studios', 'damages', 'chat'].includes(urlTab)) {
+    if (urlTab === 'chat') openChatTab();
+    else switchNavTab(urlTab, false);
+  }
 }
 
 function updateUserHeader() {
@@ -522,15 +543,30 @@ function updateUserHeader() {
   roleBadge.textContent = CURRENT_USER.role || 'OPERATOR';
   roleBadge.className = 'u-role-pill ' + getRoleBadgeClass(CURRENT_USER.role);
 
-  // Toggle admin visibility in bottom navigation
+  const isAdmin = CURRENT_USER.role === 'ADMIN';
+  // Toggle admin visibility cleanly via .hidden so responsive CSS classes remain intact
   const adminNav = document.getElementById('nav-btn-admin');
   if (adminNav) {
-    adminNav.style.display = CURRENT_USER.role === 'ADMIN' ? 'flex' : 'none';
+    adminNav.classList.toggle('hidden', !isAdmin);
+  }
+  const moreAdminBtn = document.getElementById('more-admin-btn');
+  if (moreAdminBtn) {
+    moreAdminBtn.classList.toggle('hidden', !isAdmin);
   }
   const addKitBtn = document.getElementById('btn-admin-add-kit');
   if (addKitBtn) {
-    addKitBtn.style.display = CURRENT_USER.role === 'ADMIN' ? 'block' : 'none';
+    addKitBtn.style.display = isAdmin ? 'block' : 'none';
   }
+}
+
+function openMobileMoreSheet() {
+  const dmgCount = (STATE.damages || []).filter(d => !d.resolved).length;
+  const badge = document.getElementById('more-dmg-badge');
+  if (badge) {
+    badge.textContent = dmgCount;
+    badge.classList.toggle('hidden', dmgCount === 0);
+  }
+  openSheet('sheet-mobile-more');
 }
 
 // ==================== RENDER ALL CORE VIEWS ====================
@@ -2292,7 +2328,7 @@ async function saveUpdatedUsers() {
 
 // ==================== HELPERS, CONFETTI & UI ====================
 
-function switchNavTab(tabName) {
+function switchNavTab(tabName, pushHist = true) {
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-tab-btn').forEach(b => b.classList.remove('active'));
 
@@ -2300,7 +2336,15 @@ function switchNavTab(tabName) {
   if (targetPane) targetPane.classList.add('active');
 
   const targetBtn = document.querySelector(`.nav-tab-btn[data-tab="${tabName}"]`);
-  if (targetBtn) targetBtn.classList.add('active');
+  if (targetBtn) {
+    targetBtn.classList.add('active');
+  } else if (['studios', 'damages', 'admin', 'history'].includes(tabName)) {
+    document.getElementById('nav-btn-more')?.classList.add('active');
+  }
+
+  if (pushHist && window.history && window.history.pushState && tabName !== 'catalog') {
+    try { window.history.pushState({ tcTab: tabName }, ''); } catch (e) {}
+  }
 
   vibrate([15]);
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2308,12 +2352,29 @@ function switchNavTab(tabName) {
 
 function openSheet(sheetId) {
   const el = document.getElementById(sheetId);
-  if (el) el.classList.add('active');
+  if (el) {
+    el.classList.add('active');
+    if (window.history && window.history.pushState) {
+      try { window.history.pushState({ tcSheet: sheetId }, ''); } catch (e) {}
+    }
+  }
 }
 
 function closeAllSheets() {
   document.querySelectorAll('.sheet-overlay').forEach(s => s.classList.remove('active'));
 }
+
+window.addEventListener('popstate', () => {
+  const activeSheets = document.querySelectorAll('.sheet-overlay.active');
+  if (activeSheets.length > 0) {
+    closeAllSheets();
+    return;
+  }
+  const curPane = document.querySelector('.tab-pane.active');
+  if (curPane && curPane.id !== 'tab-catalog') {
+    switchNavTab('catalog', false);
+  }
+});
 
 function quickGrabFlow() {
   switchNavTab('catalog');
@@ -2347,7 +2408,7 @@ function toggleTheme() {
   document.body.setAttribute('data-theme', next);
   localStorage.setItem('tc_theme_v10', next);
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#f4f6fa' : '#050509');
+  if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#f4f6fb' : '#07080d');
   vibrate([20]);
 }
 

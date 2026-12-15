@@ -3,12 +3,15 @@
   "name": "Tech Control — Avadanlıq İdarəetməsi",
   "short_name": "TechControl",
   "description": "Peşəkar Avadanlıq və Çəkiliş İdarəetmə Sistemi",
-  "start_url": "/",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#08080c",
-  "theme_color": "#08080c",
-  "orientation": "portrait",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#f4f6fb",
+  "theme_color": "#f97316",
+  "orientation": "any",
+  "prefer_related_applications": false,
+  "categories": ["productivity", "business", "utilities"],
   "icons": [
     {
       "src": "/static/icon-192.png",
@@ -21,6 +24,18 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Anbar və Götürmə",
+      "short_name": "Anbar",
+      "url": "/?tab=catalog"
+    },
+    {
+      "name": "Komanda Çatı",
+      "short_name": "Çat",
+      "url": "/?tab=chat"
     }
   ]
 }

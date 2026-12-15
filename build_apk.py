@@ -45,33 +45,67 @@ def create_icon(size):
     return b.getvalue()
 
 splash_html = """<!DOCTYPE html>
-<html>
+<html lang="az">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Tech Control</title>
 <style>
-  body { background: #08080c; color: white; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; text-align: center; }
-  .logo { width: 76px; height: 76px; border-radius: 22px; background: #ff6b00; display: flex; align-items: center; justify-content: center; font-size: 38px; margin-bottom: 16px; box-shadow: 0 10px 30px rgba(255,107,0,0.45); }
-  .spinner { width: 34px; height: 34px; border: 3px solid rgba(255,107,0,0.2); border-top-color: #ff6b00; border-radius: 50%; animation: spin 0.8s linear infinite; margin-top: 24px; }
+  :root { --bg: #f4f6fb; --fg: #0f172a; --muted: #475569; --card: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #07080d; --fg: #f8fafc; --muted: #a1a7c0; --card: #141724; }
+  }
+  body { background: var(--bg); color: var(--fg); margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; text-align: center; padding: 24px; box-sizing: border-box; }
+  .logo { width: 80px; height: 80px; border-radius: 22px; background: linear-gradient(135deg, #f97316, #ea580c); display: flex; align-items: center; justify-content: center; margin-bottom: 16px; box-shadow: 0 12px 30px rgba(249,115,22,0.35); }
+  .spinner { width: 34px; height: 34px; border: 3px solid rgba(249,115,22,0.22); border-top-color: #f97316; border-radius: 50%; animation: spin 0.8s linear infinite; margin-top: 22px; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  #err { display: none; margin-top: 20px; }
-  button { background: #ff6b00; color: #fff; border: none; padding: 10px 22px; border-radius: 12px; font-weight: 700; cursor: pointer; }
+  #status { margin-top: 12px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  #err { display: none; margin-top: 18px; }
+  button { background: #f97316; color: #fff; border: none; padding: 12px 24px; border-radius: 14px; font-weight: 800; font-size: 14px; cursor: pointer; min-height: 48px; }
 </style>
 </head>
 <body>
-  <div class="logo">📹</div>
-  <h2 style="margin:0; font-size:22px; font-weight:900; letter-spacing:0.5px;">TECH CONTROL</h2>
-  <p style="margin:6px 0 0; font-size:13px; color:#8a8d9e;">Peşəkar Avadanlıq İdarəetməsi</p>
+  <div class="logo">
+    <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
+      <circle cx="12" cy="13" r="3.5"/>
+    </svg>
+  </div>
+  <h2 style="margin:0; font-size:24px; font-weight:900; letter-spacing:-0.02em;">TECH CONTROL</h2>
+  <p style="margin:5px 0 0; font-size:13px; color:var(--muted);">Peşəkar Avadanlıq İdarəetməsi</p>
   <div class="spinner" id="sp"></div>
+  <div id="status">Serverə qoşulur...</div>
   <div id="err">
-    <p style="color:#ff5252; font-size:13px; margin-bottom:12px;">Serverlə əlaqə qurulur...</p>
-    <button onclick="go()">Yenidən Bağlan</button>
+    <p style="color:#ef4444; font-size:13px; margin-bottom:12px;">Bağlantı gecikir. İnterneti yoxlayıb yenidən cəhd edin.</p>
+    <button onclick="go()">🔄 Yenidən Bağlan</button>
   </div>
   <script>
     const targetUrl = "https://tech-control.onrender.com";
-    function go() {
-      window.location.replace(targetUrl);
+    async function go() {
+      document.getElementById('sp').style.display = 'block';
+      document.getElementById('err').style.display = 'none';
+      document.getElementById('status').textContent = 'Serverə qoşulur...';
+      const slowHint = setTimeout(() => {
+        document.getElementById('status').textContent = 'Server oyadılır, az qaldı (10-30 san)...';
+      }, 4500);
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 45000);
+        await fetch(targetUrl + '/health', { signal: ctrl.signal, mode: 'no-cors' });
+        clearTimeout(timer);
+        clearTimeout(slowHint);
+        window.location.replace(targetUrl);
+      } catch (e) {
+        clearTimeout(slowHint);
+        // Fallback: try direct navigation unless network totally dead
+        if (navigator.onLine) {
+          window.location.replace(targetUrl);
+        } else {
+          document.getElementById('sp').style.display = 'none';
+          document.getElementById('status').textContent = '';
+          document.getElementById('err').style.display = 'block';
+        }
+      }
     }
     go();
   </script>

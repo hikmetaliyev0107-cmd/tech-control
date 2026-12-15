@@ -3,77 +3,119 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#08080c">
-  <title>Tech Control — Mobil Tətbiqi Yüklə (Android / iOS)</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="TechControl">
+  <meta name="theme-color" content="#f4f6fb">
+  <title>Tech Control — Mobil Tətbiqi Quraşdır (Android / iOS)</title>
   <link rel="manifest" href="/static/manifest.json">
   <link rel="apple-touch-icon" href="/static/icon-192.png">
   <link rel="icon" type="image/png" href="/static/icon-192.png">
   <style>
     :root {
-      --bg: #08080c;
-      --card: #14141e;
-      --border: #242436;
-      --orange: #ff6b00;
-      --orange-glow: rgba(255, 107, 0, 0.35);
-      --green: #00e676;
-      --text: #f0f0ff;
-      --muted: #8a8aa6;
+      --bg: #f4f6fb;
+      --card: #ffffff;
+      --border: rgba(15, 23, 42, 0.1);
+      --orange: #f97316;
+      --orange-glow: rgba(249, 115, 22, 0.28);
+      --green: #059669;
+      --green-bg: #ecfdf5;
+      --warn-bg: #fff7ed;
+      --text: #0f172a;
+      --muted: #475569;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #07080d;
+        --card: #141724;
+        --border: rgba(255, 255, 255, 0.1);
+        --orange: #ff6b00;
+        --orange-glow: rgba(255, 107, 0, 0.35);
+        --green: #00e676;
+        --green-bg: rgba(0, 230, 118, 0.14);
+        --warn-bg: rgba(255, 107, 0, 0.14);
+        --text: #f8fafc;
+        --muted: #a1a7c0;
+      }
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 24px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-    .container { width: 100%; max-width: 420px; text-align: center; }
-    .logo-img { width: 84px; height: 84px; border-radius: 22px; margin: 0 auto 16px; display: block; box-shadow: 0 10px 30px var(--orange-glow); }
-    h1 { font-size: 28px; font-weight: 900; letter-spacing: -0.5px; margin-bottom: 6px; }
-    .subtitle { font-size: 14px; color: var(--muted); margin-bottom: 24px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px; margin-bottom: 16px; text-align: left; }
-    .card-title { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-    .card-desc { font-size: 13px; color: var(--muted); line-height: 1.5; margin-bottom: 14px; }
-    .btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 14px; border-radius: 14px; font-size: 15px; font-weight: 800; text-decoration: none; border: none; cursor: pointer; transition: 0.2s; }
+    body { background: var(--bg); color: var(--text); min-height: 100dvh; padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    .container { width: 100%; max-width: 440px; text-align: center; }
+    .logo-img { width: 80px; height: 80px; border-radius: 22px; margin: 0 auto 14px; display: block; box-shadow: 0 10px 28px var(--orange-glow); }
+    h1 { font-size: 26px; font-weight: 900; letter-spacing: -0.03em; margin-bottom: 4px; }
+    .subtitle { font-size: 13px; color: var(--muted); margin-bottom: 18px; }
+    .inapp-warn { display: none; background: var(--warn-bg); border: 1px solid var(--orange); border-radius: 16px; padding: 14px; margin-bottom: 14px; text-align: left; font-size: 13px; line-height: 1.5; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 18px; margin-bottom: 14px; text-align: left; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05); }
+    .card-title { font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .card-desc { font-size: 13px; color: var(--muted); line-height: 1.5; margin-bottom: 12px; }
+    .btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; padding: 12px 16px; border-radius: 14px; font-size: 14px; font-weight: 800; text-decoration: none; border: none; cursor: pointer; transition: transform 0.15s; }
     .btn:active { transform: scale(0.98); }
-    .btn-orange { background: linear-gradient(135deg, #ff6b00, #ff8533); color: white; box-shadow: 0 4px 20px var(--orange-glow); }
+    .btn-orange { background: linear-gradient(135deg, #f97316, #ea580c); color: white; box-shadow: 0 4px 18px var(--orange-glow); }
     .btn-outline { background: transparent; border: 1.5px solid var(--border); color: var(--text); }
-    .step-list { list-style: none; font-size: 13px; color: var(--muted); line-height: 1.8; }
-    .step-list li { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 4px; }
-    .step-num { width: 20px; height: 20px; border-radius: 50%; background: var(--border); color: var(--text); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; flex-shrink: 0; margin-top: 2px; }
-    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; background: rgba(0, 230, 118, 0.15); color: var(--green); margin-bottom: 10px; }
-    .back-link { display: inline-block; margin-top: 16px; color: var(--orange); font-size: 14px; font-weight: 700; text-decoration: none; }
+    .badge { display: inline-block; padding: 4px 9px; border-radius: 8px; font-size: 11px; font-weight: 800; background: var(--green-bg); color: var(--green); margin-bottom: 10px; }
+    .steps-box { font-size: 12.5px; color: var(--muted); line-height: 1.65; background: rgba(128,128,128,0.06); padding: 12px; border-radius: 12px; }
+    .back-link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 8px; color: var(--orange); font-size: 14px; font-weight: 800; text-decoration: none; }
   </style>
 </head>
 <body>
   <div class="container">
     <img src="/static/icon-192.png" class="logo-img" alt="Tech Control">
     <h1>TECH CONTROL</h1>
-    <p class="subtitle">Peşəkar Avadanlıq və Çəkiliş İdarəetmə Sistemi</p>
+    <p class="subtitle">Mobil Tətbiq Quraşdırma Mərkəzi (Android &amp; iPhone)</p>
 
-    <!-- RECOMMENDED: NATIVE PWA INSTALL -->
-    <div class="card" style="border-color: rgba(255, 107, 0, 0.45);">
-      <div class="card-title">📲 Mobil Tətbiq Kimi Quraşdır (Ən Yaxşı Üsul)</div>
-      <span class="badge">Android &amp; iPhone · Kamera + Qalereya Tam İşlək</span>
+    <div id="inapp-warning" class="inapp-warn">
+      <strong>⚠️ Diqqət: Tətbiqdaxili brauzerdəsiniz</strong><br>
+      WhatsApp / Telegram / Instagram pəncərəsinin içindən tətbiq quraşdırılmır. Yuxarı sağdakı <strong>⋮</strong> (və ya altdakı <strong>🧭 Safari/Chrome-da aç</strong>) düyməsini basıb linki əsas brauzerdə açın.
+    </div>
+
+    <div id="card-pwa" class="card" style="border-color: rgba(249, 115, 22, 0.45);">
+      <div class="card-title">📲 Mobil Tətbiq Kimi Quraşdır (Tövsiyə)</div>
+      <span class="badge">Tam Ekran App · Kamera, Səs və Bildiriş İşlək</span>
       <p class="card-desc">
-        Tətbiqi Play Store / App Store gözləmədən birbaşa telefonun əsas ekranına proqram kimi quraşdırın. Brauzer zolağı olmur, kamera və qalereya tam işləyir, yenilənmələr avtomatik gəlir.
+        Tətbiqi birbaşa telefonun əsas ekranına quraşdırın. Brauzer zolağı olmur və bütün yenilənmələr avtomatik gəlir.
       </p>
       <button id="btn-install-pwa" class="btn btn-orange" onclick="triggerInstall()" style="margin-bottom: 12px;">
-        ⚡ İndi Tətbiq Kimi Quraşdır
+        ⚡ Tətbiqi Quraşdır
       </button>
-      <div id="install-manual-guide" style="font-size: 12px; color: var(--muted); line-height: 1.65; background: rgba(255,255,255,0.03); padding: 10px 12px; border-radius: 10px;">
-        <strong>Əgər avtomatik pəncərə açılmasa:</strong><br>
-        • <strong>Android (Chrome):</strong> Sağ üst küncdəki <strong>⋮ (3 nöqtə)</strong> → <strong>«Tətbiqi quraşdır»</strong> (və ya «Əsas ekrana əlavə et») seçin.<br>
-        • <strong>iPhone (Safari):</strong> Aşağıdakı <strong>Paylaş (□↑)</strong> düyməsinə basın → <strong>«Əsas Ekrana Əlavə Et»</strong> seçin.
+      <div id="guide-ios" class="steps-box" style="display:none; margin-bottom: 8px;">
+        <strong>🍎 iPhone / iPad (Safari):</strong><br>
+        1. Ekranın altındakı <strong>Paylaş (□↑)</strong> düyməsinə toxunun.<br>
+        2. Aşağı sürüşdürüb <strong>«Əsas Ekrana Əlavə Et»</strong> (Add to Home Screen) seçin.<br>
+        3. Sağ yuxarıda <strong>Əlavə Et</strong> basın — hazır!
+      </div>
+      <div id="guide-android" class="steps-box">
+        <strong>🤖 Android (Chrome):</strong><br>
+        1. Yuxarıdakı <strong>«Tətbiqi Quraşdır»</strong> düyməsinə basın.<br>
+        2. Açılmasa, sağ üst küncdəki <strong>⋮</strong> menyusundan <strong>«Tətbiqi quraşdır»</strong> seçin.
       </div>
     </div>
 
-    <!-- ALTERNATIVE: ANDROID APK -->
-    <div class="card">
-      <div class="card-title">🤖 Android APK Faylı (Alternativ)</div>
-      <p class="card-desc">Bəzi yeni Android telefonlarda Google Play Protect naməlum APK-nı bloklaya bilər — ona görə yuxarıdakı <strong>«İndi Tətbiq Kimi Quraşdır»</strong> üsulu daha sürətli və problemsizdir.</p>
-      <a href="/api/apk/techcontrol.apk" class="btn btn-outline">⬇️ Android APK Yüklə (.apk)</a>
+    <div id="card-apk" class="card">
+      <div class="card-title">📦 Android APK Faylı (Birbaşa Quraşdırma)</div>
+      <p class="card-desc">Android telefonunuza birbaşa `.apk` quraşdırmaq istəyirsinizsə yükləyin (ilk açılışda server oyanana qədər 15–30 san gözləyə bilər).</p>
+      <a href="/api/apk/techcontrol.apk" class="btn btn-outline">⬇️ TechControl.apk Yüklə</a>
     </div>
 
-    <a href="/" class="back-link">← Birbaşa Tətbiqə Keç</a>
+    <a href="/" class="back-link">← Tətbiqə Qayıt</a>
   </div>
 
   <script>
     let deferredPrompt = null;
+    const ua = navigator.userAgent || '';
+    const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isInApp = /FBAN|FBAV|Instagram|Telegram|WhatsApp|Line|MicroMessenger/i.test(ua);
+
+    if (isInApp) {
+      document.getElementById('inapp-warning').style.display = 'block';
+    }
+    if (isIOS) {
+      document.getElementById('guide-ios').style.display = 'block';
+      document.getElementById('guide-android').style.display = 'none';
+      document.getElementById('card-apk').style.display = 'none';
+      document.getElementById('btn-install-pwa').textContent = '🍎 iPhone-da Quraşdırma Addımlarına Bax';
+    }
+
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
@@ -91,9 +133,11 @@
           document.getElementById('btn-install-pwa').textContent = '✅ Tətbiq Quraşdırıldı!';
         }
       } else {
-        const g = document.getElementById('install-manual-guide');
-        g.style.border = '1px solid #ff6b00';
-        g.scrollIntoView({ behavior: 'smooth' });
+        const target = document.getElementById(isIOS ? 'guide-ios' : 'guide-android');
+        if (target) {
+          target.style.border = '1.5px solid #f97316';
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
       }
     }
   </script>
