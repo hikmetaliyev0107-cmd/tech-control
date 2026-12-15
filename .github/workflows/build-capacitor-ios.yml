@@ -1,0 +1,62 @@
+name: Build TechControl Capacitor iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'mobile-app/ios/**'
+      - 'mobile-app/www/**'
+      - 'mobile-app/capacitor.config.json'
+      - 'static/**'
+      - '.github/workflows/build-capacitor-ios.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: mobile-app/package-lock.json
+
+      - name: Sync Capacitor www assets and iOS project
+        working-directory: mobile-app
+        run: |
+          npm ci
+          node sync-www.mjs
+          npx cap sync ios
+
+      - name: Build Unsigned iOS App (Xcode)
+        working-directory: mobile-app/ios/App
+        run: |
+          xcodebuild -version
+          xcodebuild -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual \
+            build
+
+      - name: Package TechControl Unsigned IPA
+        working-directory: mobile-app/ios/App
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/App.app build/ipa/Payload/
+          cd build/ipa
+          zip -qry ../TechControl.ipa Payload
+          ls -lh ../TechControl.ipa
+
+      - name: Upload TechControl iOS IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TechControl-Capacitor-iOS-IPA
+          path: mobile-app/ios/App/build/TechControl.ipa
