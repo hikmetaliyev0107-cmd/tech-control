@@ -5,3 +5,10 @@ __pycache__/
 *.pyc
 .system_generated/
 *.log
+node_modules/
+mobile-app/node_modules/
+mobile-app/android/.gradle/
+mobile-app/android/build/
+mobile-app/android/app/build/
+mobile-app/android/capacitor-cordova-android-plugins/
+mobile-app/ios/App/CapApp-SPM/symlinks/

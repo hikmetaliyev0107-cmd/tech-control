@@ -1,0 +1,23 @@
+{
+  "name": "tech-control-mobile",
+  "version": "1.0.0",
+  "description": "Tech Control Capacitor Native Mobile App",
+  "main": "index.js",
+  "scripts": {
+    "sync-www": "node sync-www.mjs",
+    "build": "node sync-www.mjs",
+    "sync": "node sync-www.mjs && npx cap sync"
+  },
+  "keywords": ["tech-control", "capacitor"],
+  "author": "Tech Control Studio",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}

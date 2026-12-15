@@ -1,0 +1,12 @@
+<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Rear lamp mount / speedring -->
+  <rect x="6" y="24" width="9" height="16" rx="2" stroke="#FFFFFF" stroke-width="3.6"/>
+  <!-- Stand bracket pin -->
+  <path d="M10.5 40V49M7 49H14" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round"/>
+  <!-- Softbox tapered fabric hood -->
+  <path d="M15 25L29 10M15 39L29 54M15 32H29" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Front diffuser screen (3/4 perspective, crisp pure transparent interior with bold cross rib) -->
+  <path d="M29 10L56 14.5C57.2 14.7 58 15.7 58 16.9V47.1C58 48.3 57.2 49.3 56 49.5L29 54V10Z" fill="rgba(255,255,255,0.12)" stroke="#FFFFFF" stroke-width="3.6" stroke-linejoin="round"/>
+  <!-- Clean 2x2 diffuser grid lines -->
+  <path d="M43.5 12.5V51.5M29 32H58" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

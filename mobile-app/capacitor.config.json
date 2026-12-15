@@ -1,0 +1,18 @@
+{
+  "appId": "com.techcontrol.studio",
+  "appName": "TechControl",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor",
+    "allowNavigation": [
+      "tech-control.onrender.com"
+    ]
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "style": "DARK"
+    }
+  }
+}

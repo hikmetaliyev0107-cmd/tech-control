@@ -25,8 +25,23 @@ let transferDefectBlob = null;
 let damageReportBlob = null;
 let deferredInstallPrompt = null;
 
-// Register Service Worker so Android/iOS treat Tech Control as an installable standalone mobile app
-if ('serviceWorker' in navigator) {
+const API_BASE = (window.TC_API_BASE || '').replace(/\/$/, '');
+const ASSET_PREFIX = window.TC_ASSET_PREFIX || '/static/';
+
+function apiUrl(path) {
+  if (!path) return '';
+  if (/^https?:\/\//i.test(path)) return path;
+  return API_BASE + path;
+}
+
+function mediaUrl(path) {
+  if (!path) return '';
+  if (/^(https?:|data:|blob:)/i.test(path)) return path;
+  return path.startsWith('/uploads/') ? (API_BASE + path) : path;
+}
+
+// Register Service Worker for web/PWA (skip inside native Capacitor shell)
+if ('serviceWorker' in navigator && !window.Capacitor) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
@@ -56,14 +71,14 @@ async function promptInstallApp() {
 
 const CATEGORY_ICONS = {
   'Kameralar': '📹',
-  'Obyektivlər': '<img src="/static/icons/lens.png?v=5" class="cat-svg-icon" alt="Obyektiv">',
+  'Obyektivlər': `<img src="${ASSET_PREFIX}icons/lens.png?v=5" class="cat-svg-icon" alt="Obyektiv">`,
   'İşıqlar': '💡',
-  'Ştativ və dayaqlar': '<img src="/static/icons/tripod.png?v=5" class="cat-svg-icon" alt="Ştativ">',
+  'Ştativ və dayaqlar': `<img src="${ASSET_PREFIX}icons/tripod.png?v=5" class="cat-svg-icon" alt="Ştativ">`,
   'Batareya və adapterlər': '🔋',
-  'Stabilizatorlar': '<img src="/static/icons/stabilizer.png?v=5" class="cat-svg-icon" alt="Stabilizator">',
+  'Stabilizatorlar': `<img src="${ASSET_PREFIX}icons/stabilizer.png?v=5" class="cat-svg-icon" alt="Stabilizator">`,
   'Simsiz ötürücülər': '📡',
-  'Softbox və modifikatorlar': '<img src="/static/icons/softbox.svg?v=6" class="cat-svg-icon" alt="Softbox">',
-  'İşıq aksesuarları': '<img src="/static/icons/lighting_acc.svg?v=6" class="cat-svg-icon" alt="İşıq aksesuarları">'
+  'Softbox və modifikatorlar': `<img src="${ASSET_PREFIX}icons/softbox.svg?v=6" class="cat-svg-icon" alt="Softbox">`,
+  'İşıq aksesuarları': `<img src="${ASSET_PREFIX}icons/lighting_acc.svg?v=6" class="cat-svg-icon" alt="İşıq aksesuarları">`
 };
 
 const CHEER_MESSAGES = [
@@ -87,7 +102,7 @@ async function apiFetch(url, options = {}) {
   if (token) {
     headers.set('X-Auth-Token', token);
   }
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(apiUrl(url), { ...options, headers });
   if (res.status === 401 && !url.startsWith('/api/auth/login')) {
     // Session expired or missing
     forceRelogin("Sessiya bitdi — zəhmət olmasa şifrənizlə daxil olun");
@@ -163,7 +178,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    return await fetch(apiUrl(url), { ...options, signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -171,6 +186,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
 
 function isStandaloneApp() {
   return Boolean(
+    window.Capacitor ||
     window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone === true ||
     document.referrer.includes('android-app://')
@@ -339,7 +355,7 @@ async function fetchAppState() {
 function renderUserAvatar(avatar, size = 28) {
   const av = avatar || '👤';
   if (typeof av === 'string' && (av.startsWith('/') || av.startsWith('http') || av.startsWith('data:'))) {
-    return `<img src="${av}" class="u-avatar-img" alt="avatar" style="width:${size}px; height:${size}px; border-radius:50%; object-fit:cover; display:inline-block; vertical-align:middle;">`;
+    return `<img src="${mediaUrl(av)}" class="u-avatar-img" alt="avatar" style="width:${size}px; height:${size}px; border-radius:50%; object-fit:cover; display:inline-block; vertical-align:middle;">`;
   }
   return av;
 }
@@ -486,7 +502,7 @@ async function submitSplashAuth() {
   }
 
   try {
-    const res = await fetch('/api/auth/login', {
+    const res = await fetch(apiUrl('/api/auth/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: pendingLoginUser.id, password: pw })
@@ -1580,7 +1596,7 @@ function renderDamagesView() {
 
   container.innerHTML = damages.map(d => {
     const isResolved = d.resolved;
-    const photoHtml = d.photo_url ? `<img src="${d.photo_url}" style="width:100%; max-height:160px; object-fit:cover; border-radius:10px; margin-top:8px;">` : '';
+    const photoHtml = d.photo_url ? `<img src="${mediaUrl(d.photo_url)}" style="width:100%; max-height:160px; object-fit:cover; border-radius:10px; margin-top:8px;">` : '';
     const dateFormatted = new Date(d.created_at).toLocaleString('az-AZ', { dateStyle: 'short', timeStyle: 'short' });
 
     let resolveAction = '';
@@ -2000,7 +2016,7 @@ async function saveNewGear() {
 
 function exportDatabaseBackup() {
   const token = getAuthToken();
-  window.open('/api/backup?token=' + encodeURIComponent(token), '_blank');
+  window.open(apiUrl('/api/backup?token=' + encodeURIComponent(token)), '_blank');
   showToast("Baza nüsxəsi yüklənir...", "success");
 }
 
@@ -2229,7 +2245,7 @@ async function savePersonalProfile() {
 async function switchUserAccount() {
   const token = getAuthToken();
   if (token) {
-    fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Auth-Token': token } }).catch(() => {});
+    fetch(apiUrl('/api/auth/logout'), { method: 'POST', headers: { 'X-Auth-Token': token } }).catch(() => {});
   }
   closeAllSheets();
   localStorage.removeItem('tc_token');
@@ -2904,7 +2920,8 @@ async function loadChatMessages(scrollToBottom = false) {
       const canDel = isMine || isAdmin;
 
       const textHtml = m.message ? `<div class="chat-msg-text">${escapeHtml(m.message)}</div>` : '';
-      const mUrl = m.media_url || m.photo_url || '';
+      const rawUrl = m.media_url || m.photo_url || '';
+      const mUrl = rawUrl ? mediaUrl(rawUrl) : '';
       const mType = m.media_type || (m.photo_url ? 'image' : '');
 
       let mediaHtml = '';
