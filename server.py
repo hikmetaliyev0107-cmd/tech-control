@@ -36,7 +36,7 @@ app = FastAPI(title="Tech Control API", version="2.0.0")
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "app": "Tech Control", "cloud_persistence": bool(os.environ.get("DATABASE_URL"))}
+    return {"status": "ok", "app": "Tech Control", "app_version": "18.0", "cloud_persistence": bool(os.environ.get("DATABASE_URL"))}
 
 app.add_middleware(
     CORSMiddleware,
@@ -603,6 +603,7 @@ def get_state(x_auth_token: Optional[str] = Header(None)):
     conn.close()
     
     return {
+        "app_version": "18.0",
         "studios": studios,
         "users": users,
         "items": items,
@@ -1963,16 +1964,20 @@ def serve_sw():
 
 @app.get("/download")
 def download_page():
-    return FileResponse(os.path.join(STATIC_DIR, "download.html"))
+    response = FileResponse(os.path.join(STATIC_DIR, "download.html"))
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return response
 
 @app.get("/api/apk/techcontrol.apk")
 def get_apk_file():
     if os.path.exists(APK_PATH):
-        return FileResponse(
+        response = FileResponse(
             APK_PATH, 
-            filename="TechControl.apk",
+            filename="TechControl-v18.0.apk",
             media_type="application/vnd.android.package-archive"
         )
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        return response
     raise HTTPException(status_code=404, detail="APK faylı hazırda generasiya olunur")
 
 # Persist state snapshot to external DB after mutating API calls & prevent API/asset caching

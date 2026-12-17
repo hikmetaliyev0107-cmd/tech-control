@@ -43,7 +43,9 @@ function mediaUrl(path) {
 // Register Service Worker for web/PWA (skip inside native Capacitor shell)
 if ('serviceWorker' in navigator && !window.Capacitor) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(reg => {
+      reg.update().catch(() => {});
+    }).catch(() => {});
   });
 }
 
@@ -93,6 +95,19 @@ const CHEER_MESSAGES = [
 ];
 
 // ==================== INITIALIZATION & AUTH HELPERS ====================
+
+function checkNativeApkUpdateBanner() {
+  if (!window.Capacitor || !window.TC_APK_VERSION || !STATE?.app_version) return;
+  if (STATE.app_version === window.TC_APK_VERSION) return;
+  if (document.getElementById('apk-update-banner')) return;
+  const header = document.querySelector('.app-header');
+  if (!header || !header.parentElement) return;
+  const bar = document.createElement('div');
+  bar.id = 'apk-update-banner';
+  bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin:10px 18px 0;background:var(--orange-bg);border:1px solid var(--orange);border-radius:14px;font-size:12px;font-weight:700;';
+  bar.innerHTML = `<span>Yeni tətbiq versiyası (v${escapeHtml(STATE.app_version)}) çıxıb</span><a href="${apiUrl('/api/apk/techcontrol.apk?v=' + encodeURIComponent(STATE.app_version))}" style="padding:6px 12px;border-radius:9px;background:var(--orange);color:#fff;text-decoration:none;font-weight:800;white-space:nowrap;">Yenilə</a>`;
+  header.insertAdjacentElement('afterend', bar);
+}
 
 function getAuthToken() {
   return AUTH_TOKEN || localStorage.getItem('tc_token') || '';
@@ -340,6 +355,7 @@ async function fetchAppState() {
             localStorage.setItem('tc_user', JSON.stringify(CURRENT_USER));
           }
         }
+        checkNativeApkUpdateBanner();
         return changed;
       }
     } catch(err) {

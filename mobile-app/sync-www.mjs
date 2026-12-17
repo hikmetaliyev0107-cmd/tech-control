@@ -39,7 +39,7 @@ html = html
   .replace(/href="\/download"/g, 'href="https://tech-control.onrender.com/download"')
   .replace(
     /<script src="\/static\/app\.js[^"]*"><\/script>/,
-    `<script>\n    window.TC_API_BASE = 'https://tech-control.onrender.com';\n    window.TC_ASSET_PREFIX = './';\n  </script>\n  <script src="./app.js"></script>`
+    `<script>\n    window.TC_API_BASE = 'https://tech-control.onrender.com';\n    window.TC_ASSET_PREFIX = './';\n    window.TC_APK_VERSION = '18.0';\n  </script>\n  <script src="./app.js"></script>`
   );
 
 fs.writeFileSync(path.join(wwwDir, 'index.html'), html, 'utf-8');
