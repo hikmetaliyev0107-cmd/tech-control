@@ -34,6 +34,7 @@ let html = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf-8');
 html = html
   .replace(/href="\/static\/manifest\.json"/g, '')
   .replace(/href="\/static\/icon-192\.png"/g, 'href="./icon-192.png"')
+  .replace(/src="\/static\/icon-192\.png"/g, 'src="./icon-192.png"')
   .replace(/href="\/static\/style\.css[^"]*"/g, 'href="./style.css"')
   .replace(/href="\/download"/g, 'href="https://tech-control.onrender.com/download"')
   .replace(
