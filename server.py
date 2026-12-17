@@ -36,7 +36,7 @@ app = FastAPI(title="Tech Control API", version="2.0.0")
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "app": "Tech Control", "app_version": "18.0", "cloud_persistence": bool(os.environ.get("DATABASE_URL"))}
+    return {"status": "ok", "app": "Tech Control", "app_version": "18.1", "cloud_persistence": bool(os.environ.get("DATABASE_URL"))}
 
 app.add_middleware(
     CORSMiddleware,
@@ -603,7 +603,7 @@ def get_state(x_auth_token: Optional[str] = Header(None)):
     conn.close()
     
     return {
-        "app_version": "18.0",
+        "app_version": "18.1",
         "studios": studios,
         "users": users,
         "items": items,
@@ -1680,14 +1680,18 @@ def update_users(req: UpdateUsersReq, auth_user: Dict[str, Any] = Depends(get_au
             new_role = u.get("role")
             if not is_admin and new_role == "ADMIN":
                 new_role = auth_user["role"]
-            c.execute("""
-                UPDATE users 
-                SET name = ?,
-                    role = COALESCE(?, role),
-                    phone = COALESCE(?, phone),
-                    avatar = COALESCE(?, avatar)
-                WHERE id = ?
-            """, (u["name"], new_role, u.get("phone"), u.get("avatar"), u["id"]))
+        c.execute("""
+            UPDATE users 
+            SET name = ?,
+                role = COALESCE(?, role),
+                phone = COALESCE(?, phone),
+                avatar = COALESCE(?, avatar)
+            WHERE id = ?
+        """, (u["name"], new_role, u.get("phone"), u.get("avatar"), u["id"]))
+        admin_cnt = c.execute("SELECT COUNT(*) FROM users WHERE role = 'ADMIN'").fetchone()[0]
+        if admin_cnt < 1:
+            conn.rollback()
+            raise HTTPException(status_code=400, detail="Sistemdə ən azı 1 nəfər ADMIN qalmalıdır! Adminlikdən çıxanda yerinizə başqa bir əməkdaşı ADMIN seçin.")
         conn.commit()
         checkpoint_wal(conn)
         return {"success": True, "message": "İstifadəçi məlumatları yeniləndi"}
@@ -1973,7 +1977,7 @@ def get_apk_file():
     if os.path.exists(APK_PATH):
         response = FileResponse(
             APK_PATH, 
-            filename="TechControl-v18.0.apk",
+            filename="TechControl-v18.1.apk",
             media_type="application/vnd.android.package-archive"
         )
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"

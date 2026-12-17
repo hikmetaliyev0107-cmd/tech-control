@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=18.0">
+  <link rel="stylesheet" href="/static/style.css?v=18.1">
 </head>
 <body data-theme="light">
 
@@ -717,9 +717,14 @@
 
         <div>
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">İşçi Rolu (Vəzifə):</label>
-          <select id="prof-role-select" class="role-select-box" style="width: 100%; margin-top: 4px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 10px; color: var(--text-primary); font-size: 13px; font-weight: 700; outline: none;">
+          <select id="prof-role-select" onchange="onProfileRoleChange()" class="role-select-box" style="width: 100%; margin-top: 4px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 10px; color: var(--text-primary); font-size: 13px; font-weight: 700; outline: none;">
             <!-- Populated dynamically based on permissions -->
           </select>
+        </div>
+
+        <div id="prof-successor-wrap" class="hidden" style="background: var(--orange-bg); border: 1px solid rgba(232, 89, 12, 0.35); border-radius: 12px; padding: 10px 12px;">
+          <label id="prof-successor-label" style="display:block; font-size: 11px; font-weight: 800; color: var(--orange); margin-bottom: 6px;">👑 Adminlikdən çıxırsınız — yerinizə yeni Admin seçin:</label>
+          <select id="prof-successor-select" style="width: 100%; padding: 9px 10px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 9px; color: var(--text-primary); font-size: 13px; font-weight: 700; outline: none;"></select>
         </div>
       </div>
 
@@ -879,6 +884,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=18.0"></script>
+  <script src="/static/app.js?v=18.1"></script>
 </body>
 </html>

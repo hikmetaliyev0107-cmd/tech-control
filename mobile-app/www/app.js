@@ -2207,6 +2207,7 @@ function openProfileSheet() {
   const availableRoles = getRoleOptionsList(isAdmin);
   roleSelect.innerHTML = availableRoles.map(r => `<option value="${r.val}">${r.label}</option>`).join('');
   roleSelect.value = CURRENT_USER.role || 'OPERATOR';
+  onProfileRoleChange();
 
   // Render emoji picker presets
   const grid = document.getElementById('avatar-emoji-grid');
@@ -2322,6 +2323,34 @@ async function handleAvatarFileUpload(event) {
   }
 }
 
+function onProfileRoleChange() {
+  const wrap = document.getElementById('prof-successor-wrap');
+  const sel = document.getElementById('prof-successor-select');
+  const lbl = document.getElementById('prof-successor-label');
+  const roleVal = document.getElementById('prof-role-select')?.value;
+  if (!wrap || !sel || !CURRENT_USER) return;
+
+  const steppingDown = CURRENT_USER.role === 'ADMIN' && roleVal && roleVal !== 'ADMIN';
+  if (!steppingDown) {
+    wrap.classList.add('hidden');
+    return;
+  }
+
+  const others = (STATE.users || []).filter(u => u.id !== CURRENT_USER.id);
+  const otherAdmins = others.filter(u => u.role === 'ADMIN');
+  const candidates = others.filter(u => u.role !== 'ADMIN');
+
+  if (otherAdmins.length > 0) {
+    if (lbl) lbl.textContent = '👑 İstəsəniz yerinizə əlavə yeni Admin seçə bilərsiniz:';
+    sel.innerHTML = `<option value="">— Ehtiyac yoxdur (başqa Admin var) —</option>` +
+      candidates.map(u => `<option value="${u.id}">${escapeHtml(u.name)} (${escapeHtml(u.role || 'OPERATOR')})</option>`).join('');
+  } else {
+    if (lbl) lbl.textContent = '👑 Adminlikdən çıxırsınız — yerinizə yeni Admin seçin:';
+    sel.innerHTML = candidates.map(u => `<option value="${u.id}">${escapeHtml(u.name)} (${escapeHtml(u.role || 'OPERATOR')})</option>`).join('');
+  }
+  wrap.classList.remove('hidden');
+}
+
 async function savePersonalProfile() {
   if (!CURRENT_USER) return;
   const nameVal = document.getElementById('prof-name-input').value.trim();
@@ -2338,18 +2367,39 @@ async function savePersonalProfile() {
   }
 
   const avatarVal = selectedProfileAvatar || CURRENT_USER.avatar || '👤';
+  const payloadUsers = [{
+    id: CURRENT_USER.id,
+    name: nameVal,
+    role: roleVal,
+    avatar: avatarVal
+  }];
+
+  if (CURRENT_USER.role === 'ADMIN' && roleVal !== 'ADMIN') {
+    const otherAdmins = (STATE.users || []).filter(u => u.id !== CURRENT_USER.id && u.role === 'ADMIN');
+    const successorId = document.getElementById('prof-successor-select')?.value || '';
+    if (otherAdmins.length === 0 && !successorId) {
+      showToast("Adminlikdən çıxmaq üçün yerinizə yeni Admin seçməlisiniz!", "warn");
+      return;
+    }
+    if (successorId) {
+      const succ = (STATE.users || []).find(u => u.id === successorId);
+      if (succ) {
+        payloadUsers.push({
+          id: succ.id,
+          name: succ.name,
+          role: 'ADMIN',
+          avatar: succ.avatar || '👤'
+        });
+      }
+    }
+  }
 
   try {
     const res = await apiFetch('/api/users/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        users: [{
-          id: CURRENT_USER.id,
-          name: nameVal,
-          role: roleVal,
-          avatar: avatarVal
-        }]
+        users: payloadUsers
       })
     });
     const data = await res.json();
@@ -2445,6 +2495,11 @@ async function saveUpdatedUsers() {
       role: roleVal || u.role
     };
   });
+
+  if (!updated.some(u => u.role === 'ADMIN')) {
+    showToast("Sistemdə ən azı 1 nəfər ADMIN qalmalıdır!", "warn");
+    return;
+  }
 
   try {
     const res = await apiFetch('/api/users/update', {

@@ -717,9 +717,14 @@
 
         <div>
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">İşçi Rolu (Vəzifə):</label>
-          <select id="prof-role-select" class="role-select-box" style="width: 100%; margin-top: 4px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 10px; color: var(--text-primary); font-size: 13px; font-weight: 700; outline: none;">
+          <select id="prof-role-select" onchange="onProfileRoleChange()" class="role-select-box" style="width: 100%; margin-top: 4px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 10px; color: var(--text-primary); font-size: 13px; font-weight: 700; outline: none;">
             <!-- Populated dynamically based on permissions -->
           </select>
+        </div>
+
+        <div id="prof-successor-wrap" class="hidden" style="background: var(--orange-bg); border: 1px solid rgba(232, 89, 12, 0.35); border-radius: 12px; padding: 10px 12px;">
+          <label id="prof-successor-label" style="display:block; font-size: 11px; font-weight: 800; color: var(--orange); margin-bottom: 6px;">👑 Adminlikdən çıxırsınız — yerinizə yeni Admin seçin:</label>
+          <select id="prof-successor-select" style="width: 100%; padding: 9px 10px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 9px; color: var(--text-primary); font-size: 13px; font-weight: 700; outline: none;"></select>
         </div>
       </div>
 
@@ -882,7 +887,7 @@
   <script>
     window.TC_API_BASE = 'https://tech-control.onrender.com';
     window.TC_ASSET_PREFIX = './';
-    window.TC_APK_VERSION = '18.0';
+    window.TC_APK_VERSION = '18.1';
   </script>
   <script src="./app.js"></script>
 </body>
