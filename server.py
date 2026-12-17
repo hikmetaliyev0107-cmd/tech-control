@@ -1680,14 +1680,14 @@ def update_users(req: UpdateUsersReq, auth_user: Dict[str, Any] = Depends(get_au
             new_role = u.get("role")
             if not is_admin and new_role == "ADMIN":
                 new_role = auth_user["role"]
-        c.execute("""
-            UPDATE users 
-            SET name = ?,
-                role = COALESCE(?, role),
-                phone = COALESCE(?, phone),
-                avatar = COALESCE(?, avatar)
-            WHERE id = ?
-        """, (u["name"], new_role, u.get("phone"), u.get("avatar"), u["id"]))
+            c.execute("""
+                UPDATE users 
+                SET name = ?,
+                    role = COALESCE(?, role),
+                    phone = COALESCE(?, phone),
+                    avatar = COALESCE(?, avatar)
+                WHERE id = ?
+            """, (u["name"], new_role, u.get("phone"), u.get("avatar"), u["id"]))
         admin_cnt = c.execute("SELECT COUNT(*) FROM users WHERE role = 'ADMIN'").fetchone()[0]
         if admin_cnt < 1:
             conn.rollback()
