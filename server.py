@@ -10,6 +10,9 @@ import uuid
 import shutil
 import hashlib
 import secrets
+import threading
+import tempfile
+import zlib
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Request, Header
@@ -33,7 +36,7 @@ app = FastAPI(title="Tech Control API", version="2.0.0")
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "app": "Tech Control"}
+    return {"status": "ok", "app": "Tech Control", "cloud_persistence": bool(os.environ.get("DATABASE_URL"))}
 
 app.add_middleware(
     CORSMiddleware,
@@ -124,6 +127,108 @@ def checkpoint_wal(conn):
     except Exception:
         pass
 
+DATABASE_URL = (os.environ.get("DATABASE_URL") or "").strip()
+_CLOUD_SYNC_LOCK = threading.Lock()
+try:
+    import psycopg
+except ImportError:
+    psycopg = None
+
+def _pg_connect():
+    if not DATABASE_URL or psycopg is None:
+        return None
+    dsn = DATABASE_URL
+    if dsn.startswith("postgres://"):
+        dsn = "postgresql://" + dsn[len("postgres://"):]
+    return psycopg.connect(dsn, autocommit=True)
+
+def restore_db_from_cloud():
+    """Restore SQLite database snapshot from persistent PostgreSQL on startup if configured."""
+    if not DATABASE_URL or psycopg is None:
+        return
+    try:
+        with _pg_connect() as pg:
+            with pg.cursor() as pcur:
+                pcur.execute("""
+                    CREATE TABLE IF NOT EXISTS tc_db_snapshots (
+                        id INTEGER PRIMARY KEY,
+                        compressed_db BYTEA NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                """)
+                row = pcur.execute("SELECT compressed_db FROM tc_db_snapshots WHERE id = 1").fetchone()
+                if row and row[0]:
+                    raw = zlib.decompress(bytes(row[0]))
+                    if len(raw) >= 100 and raw.startswith(b"SQLite format 3\x00"):
+                        tmp_path = DB_PATH + ".cloud_tmp"
+                        with open(tmp_path, "wb") as f:
+                            f.write(raw)
+                        test_conn = sqlite3.connect(tmp_path)
+                        u_cnt = test_conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+                        test_conn.close()
+                        if u_cnt > 0:
+                            for suf in ("-wal", "-shm"):
+                                if os.path.exists(DB_PATH + suf):
+                                    os.remove(DB_PATH + suf)
+                            shutil.move(tmp_path, DB_PATH)
+                            print("Cloud DB snapshot restored successfully.")
+                        else:
+                            os.remove(tmp_path)
+                        return
+        # No cloud snapshot yet: push current bundled DB as initial persistent baseline
+        sync_db_to_cloud()
+    except Exception as e:
+        print(f"[WARN] Cloud DB restore skipped: {e}")
+
+def sync_db_to_cloud():
+    """Create a consistent SQLite backup and persist compressed snapshot to PostgreSQL."""
+    if not DATABASE_URL or psycopg is None or not os.path.exists(DB_PATH):
+        return
+    if not _CLOUD_SYNC_LOCK.acquire(blocking=True, timeout=10):
+        return
+    tmp_fd, tmp_path = tempfile.mkstemp(prefix="tc_snap_", suffix=".db")
+    os.close(tmp_fd)
+    try:
+        src = sqlite3.connect(DB_PATH, timeout=20.0)
+        dst = sqlite3.connect(tmp_path)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        with open(tmp_path, "rb") as f:
+            payload = zlib.compress(f.read(), level=6)
+        now = datetime.now().isoformat(timespec="seconds")
+        with _pg_connect() as pg:
+            with pg.cursor() as pcur:
+                pcur.execute("""
+                    CREATE TABLE IF NOT EXISTS tc_db_snapshots (
+                        id INTEGER PRIMARY KEY,
+                        compressed_db BYTEA NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                """)
+                pcur.execute(
+                    """
+                    INSERT INTO tc_db_snapshots (id, compressed_db, updated_at)
+                    VALUES (1, %s, %s)
+                    ON CONFLICT (id) DO UPDATE SET
+                        compressed_db = EXCLUDED.compressed_db,
+                        updated_at = EXCLUDED.updated_at
+                    """,
+                    (payload, now),
+                )
+    except Exception as e:
+        print(f"[WARN] Cloud DB sync failed: {e}")
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+        _CLOUD_SYNC_LOCK.release()
+
+restore_db_from_cloud()
 init_migrations()
 
 def hash_password(password: str) -> str:
@@ -1870,12 +1975,18 @@ def get_apk_file():
         )
     raise HTTPException(status_code=404, detail="APK faylı hazırda generasiya olunur")
 
-# Static files mounts with no-cache headers for instant updates
+# Persist state snapshot to external DB after mutating API calls & keep static assets uncached
 @app.middleware("http")
 async def add_static_no_cache(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/static/") and (request.url.path.endswith(".css") or request.url.path.endswith(".js")):
+    path = request.url.path
+    if path.startswith("/static/") and (path.endswith(".css") or path.endswith(".js")):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    elif DATABASE_URL and path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE") and response.status_code < 400:
+        if path.startswith("/api/auth/") or path.startswith("/api/users/") or path == "/api/backup/restore":
+            sync_db_to_cloud()
+        else:
+            threading.Thread(target=sync_db_to_cloud, daemon=True).start()
     return response
 
 app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
