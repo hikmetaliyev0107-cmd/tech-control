@@ -1975,14 +1975,18 @@ def get_apk_file():
         )
     raise HTTPException(status_code=404, detail="APK faylı hazırda generasiya olunur")
 
-# Persist state snapshot to external DB after mutating API calls & keep static assets uncached
+# Persist state snapshot to external DB after mutating API calls & prevent API/asset caching
 @app.middleware("http")
 async def add_static_no_cache(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/static/") and (path.endswith(".css") or path.endswith(".js")):
+    if path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    elif path.startswith("/static/") and (path.endswith(".css") or path.endswith(".js")):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    elif DATABASE_URL and path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE") and response.status_code < 400:
+    if DATABASE_URL and path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE") and response.status_code < 400:
         if path.startswith("/api/auth/") or path.startswith("/api/users/") or path == "/api/backup/restore":
             sync_db_to_cloud()
         else:

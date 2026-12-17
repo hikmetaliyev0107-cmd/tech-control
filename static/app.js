@@ -104,7 +104,7 @@ async function apiFetch(url, options = {}) {
   if (token) {
     headers.set('X-Auth-Token', token);
   }
-  const res = await fetch(apiUrl(url), { ...options, headers });
+  const res = await fetch(apiUrl(url), { cache: 'no-store', ...options, headers });
   if (res.status === 401 && !url.startsWith('/api/auth/login')) {
     // Session expired or missing
     forceRelogin("Sessiya bitdi — zəhmət olmasa şifrənizlə daxil olun");
@@ -180,7 +180,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(apiUrl(url), { ...options, signal: controller.signal });
+    return await fetch(apiUrl(url), { cache: 'no-store', ...options, signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -2321,8 +2321,6 @@ async function saveUpdatedUsers() {
     };
   });
 
-  closeAllSheets();
-
   try {
     const res = await apiFetch('/api/users/update', {
       method: 'POST',
@@ -2332,6 +2330,7 @@ async function saveUpdatedUsers() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || 'Yeniləmək olmadı');
 
+    closeAllSheets();
     showToast("İstifadəçi məlumatları yeniləndi", "success");
     await fetchAppState();
     if (CURRENT_USER && STATE.users) {
