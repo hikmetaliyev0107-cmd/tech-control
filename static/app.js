@@ -78,7 +78,9 @@ const CATEGORY_ICONS = {
   'Stabilizatorlar': `<img src="${ASSET_PREFIX}icons/stabilizer.png?v=5" class="cat-svg-icon" alt="Stabilizator">`,
   'Simsiz ötürücülər': '📡',
   'Softbox və modifikatorlar': `<img src="${ASSET_PREFIX}icons/softbox.svg?v=6" class="cat-svg-icon" alt="Softbox">`,
-  'İşıq aksesuarları': `<img src="${ASSET_PREFIX}icons/lighting_acc.svg?v=6" class="cat-svg-icon" alt="İşıq aksesuarları">`
+  'İşıq aksesuarları': `<img src="${ASSET_PREFIX}icons/lighting_acc.svg?v=6" class="cat-svg-icon" alt="İşıq aksesuarları">`,
+  'Çantalar': '💼',
+  'Digər avadanlıqlar': '🧰'
 };
 
 const CHEER_MESSAGES = [
