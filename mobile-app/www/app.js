@@ -1476,6 +1476,85 @@ async function confirmKitReturn() {
   }
 }
 
+const kitPickerState = {
+  create: { cat: 'all' },
+  add: { cat: 'all' }
+};
+let kitBuilderSelected = []; // [{ category, model_name, quantity }]
+
+function getGroupedModelsForPicker(query = '', cat = 'all') {
+  const modelMap = {};
+  (STATE.items || []).forEach(it => {
+    if (cat !== 'all' && it.category !== cat) return;
+    if (!modelMap[it.name]) {
+      modelMap[it.name] = { name: it.name, code: it.code, category: it.category, count: 0 };
+    }
+    modelMap[it.name].count += 1;
+  });
+  let list = Object.values(modelMap).sort((a, b) => a.name.localeCompare(b.name));
+  const q = (query || '').trim();
+  if (q) {
+    list = list
+      .map(m => ({ m, score: scorePrefixMatch(m, q) }))
+      .filter(x => x.score > 0)
+      .sort((a, b) => b.score - a.score || a.m.name.localeCompare(b.m.name))
+      .map(x => x.m);
+  }
+  return list;
+}
+
+function setKitPickerCategory(mode, cat) {
+  kitPickerState[mode].cat = cat;
+  renderKitPickerList(mode);
+}
+
+function renderKitPickerList(mode) {
+  const isCreate = mode === 'create';
+  const searchEl = document.getElementById(isCreate ? 'kit-create-search-input' : 'kit-add-search-input');
+  const chipsEl = document.getElementById(isCreate ? 'kit-create-cat-chips' : 'kit-add-cat-chips');
+  const listEl = document.getElementById(isCreate ? 'kit-create-picker-list' : 'kit-add-picker-list');
+  if (!chipsEl || !listEl) return;
+
+  const activeCat = kitPickerState[mode].cat || 'all';
+  const cats = Object.keys(CATEGORY_ICONS).filter(c => (STATE.items || []).some(i => i.category === c));
+  chipsEl.innerHTML = `<div class="filter-chip ${activeCat === 'all' ? 'active' : ''}" style="padding:6px 11px; font-size:11px;" onclick="setKitPickerCategory('${mode}', 'all')">Hamısı</div>` +
+    cats.map(c => `<div class="filter-chip ${activeCat === c ? 'active' : ''}" style="padding:6px 11px; font-size:11px;" onclick="setKitPickerCategory('${mode}', '${c}')">${escapeHtml(c)}</div>`).join('');
+
+  const models = getGroupedModelsForPicker(searchEl ? searchEl.value : '', activeCat);
+  if (models.length === 0) {
+    listEl.innerHTML = `<div style="text-align:center; padding:18px; color:var(--text-muted); font-size:12px;">Uyğun model tapılmadı</div>`;
+    return;
+  }
+
+  const selectedModelAdd = document.getElementById('kit-add-model-select')?.value || '';
+  listEl.innerHTML = models.map(m => {
+    const icon = CATEGORY_ICONS[m.category] || '📦';
+    const safeNameAttr = m.name.replace(/'/g, "\\'");
+    const inCreateQty = isCreate ? (kitBuilderSelected.find(x => x.model_name === m.name)?.quantity || 0) : 0;
+    const isSelectedAdd = !isCreate && selectedModelAdd === m.name;
+    const rightBadge = isCreate
+      ? (inCreateQty > 0 ? `<span class="tag-badge tag-avail">${inCreateQty}× seçilib</span>` : `<span class="kit-picker-add-pill">+ Əlavə et</span>`)
+      : (isSelectedAdd ? `<span class="tag-badge tag-avail">Seçildi</span>` : `<span class="tag-badge" style="background:var(--bg-slot);">${m.count} ədəd</span>`);
+    const clickFn = isCreate ? `addModelToCreateKit('${safeNameAttr}')` : `selectModelForAddKit('${safeNameAttr}')`;
+    return `
+      <div class="kit-picker-row ${isSelectedAdd || inCreateQty > 0 ? 'selected' : ''}" onclick="${clickFn}">
+        <div class="kit-picker-icon">${icon}</div>
+        <div style="flex:1; min-width:0;">
+          <div style="font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(m.name)}</div>
+          <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(m.category)} · ${m.count} ədəd</div>
+        </div>
+        ${rightBadge}
+      </div>
+    `;
+  }).join('');
+}
+
+function selectModelForAddKit(modelName) {
+  const inp = document.getElementById('kit-add-model-select');
+  if (inp) inp.value = modelName;
+  renderKitPickerList('add');
+}
+
 function openKitAddItemModal(kitId) {
   const kit = (STATE.kits || []).find(k => k.id === kitId);
   if (!kit) return;
@@ -1490,9 +1569,13 @@ function openKitAddItemModal(kitId) {
     </span>
   `).join('') || `<span style="font-size:12px; color:var(--text-muted);">Hələlik boşdur</span>`;
 
-  const uniqueModels = [...new Set((STATE.items || []).map(i => i.name))].sort();
-  document.getElementById('kit-add-model-select').innerHTML = uniqueModels.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+  kitPickerState.add.cat = 'all';
+  const searchEl = document.getElementById('kit-add-search-input');
+  if (searchEl) searchEl.value = '';
+  const firstModel = getGroupedModelsForPicker('', 'all')[0]?.name || '';
+  document.getElementById('kit-add-model-select').value = firstModel;
   document.getElementById('kit-add-qty-input').value = 1;
+  renderKitPickerList('add');
 
   openSheet('sheet-kit-add-item');
 }
@@ -1896,32 +1979,62 @@ async function clearDamageHistoryLogs() {
 
 // ==================== 8. ADMIN ACTIONS (CREATE KIT, ADD GEAR, BACKUP) ====================
 
+function renderKitBuilderSelected() {
+  const container = document.getElementById('kit-builder-items-list');
+  if (!container) return;
+  if (kitBuilderSelected.length === 0) {
+    container.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:8px 10px; background:var(--bg-slot); border-radius:10px;">Aşağıdakı siyahıdan dəstə əlavə etmək üçün avadanlıqlara toxunun</div>`;
+    return;
+  }
+  container.innerHTML = kitBuilderSelected.map((it, idx) => `
+    <div class="kit-selected-row">
+      <div style="flex:1; min-width:0; font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(it.model_name)}</div>
+      <div class="kit-qty-stepper">
+        <button type="button" onclick="adjustCreateKitQty(${idx}, -1)">−</button>
+        <span class="mono">${it.quantity}</span>
+        <button type="button" onclick="adjustCreateKitQty(${idx}, 1)">+</button>
+      </div>
+      <button type="button" onclick="removeCreateKitModel(${idx})" style="background:transparent; border:none; color:var(--red); font-size:15px; font-weight:800; cursor:pointer; padding:4px;">✕</button>
+    </div>
+  `).join('');
+}
+
+function addModelToCreateKit(modelName) {
+  const sampleItem = (STATE.items || []).find(i => i.name === modelName);
+  const existing = kitBuilderSelected.find(x => x.model_name === modelName);
+  if (existing) {
+    existing.quantity += 1;
+  } else {
+    kitBuilderSelected.push({ category: sampleItem ? sampleItem.category : 'Digər', model_name: modelName, quantity: 1 });
+  }
+  renderKitBuilderSelected();
+  renderKitPickerList('create');
+}
+
+function adjustCreateKitQty(idx, delta) {
+  const row = kitBuilderSelected[idx];
+  if (!row) return;
+  row.quantity = Math.max(1, row.quantity + delta);
+  renderKitBuilderSelected();
+  renderKitPickerList('create');
+}
+
+function removeCreateKitModel(idx) {
+  kitBuilderSelected.splice(idx, 1);
+  renderKitBuilderSelected();
+  renderKitPickerList('create');
+}
+
 function openCreateKitModal() {
   document.getElementById('new-kit-name').value = '';
   document.getElementById('new-kit-desc').value = '';
-  const container = document.getElementById('kit-builder-items-list');
-  container.innerHTML = '';
-  addKitBuilderRow();
+  kitBuilderSelected = [];
+  kitPickerState.create.cat = 'all';
+  const searchEl = document.getElementById('kit-create-search-input');
+  if (searchEl) searchEl.value = '';
+  renderKitBuilderSelected();
+  renderKitPickerList('create');
   openSheet('sheet-create-kit');
-}
-
-function addKitBuilderRow() {
-  const container = document.getElementById('kit-builder-items-list');
-  const uniqueModels = [...new Set((STATE.items || []).map(i => i.name))];
-  const modelOptions = uniqueModels.map(m => `<option value="${m}">${m}</option>`).join('');
-
-  const row = document.createElement('div');
-  row.style.display = 'flex';
-  row.style.gap = '8px';
-  row.style.alignItems = 'center';
-  row.innerHTML = `
-    <select class="kit-row-model search-input" style="flex:1; padding:8px 12px;">
-      ${modelOptions}
-    </select>
-    <input type="number" class="kit-row-qty search-input" value="1" min="1" style="width:70px; padding:8px 12px;">
-    <button onclick="this.parentElement.remove()" style="background:transparent; border:none; color:var(--red); font-size:16px; cursor:pointer;">✕</button>
-  `;
-  container.appendChild(row);
 }
 
 async function saveNewKit() {
@@ -1932,15 +2045,11 @@ async function saveNewKit() {
     return;
   }
 
-  const rows = document.querySelectorAll('#kit-builder-items-list > div');
-  const items = [];
-  rows.forEach(r => {
-    const model = r.querySelector('.kit-row-model').value;
-    const qty = parseInt(r.querySelector('.kit-row-qty').value) || 1;
-    const sampleItem = STATE.items.find(i => i.name === model);
-    const cat = sampleItem ? sampleItem.category : "Digər";
-    items.push({ category: cat, model_name: model, quantity: qty });
-  });
+  const items = kitBuilderSelected.map(it => ({
+    category: it.category,
+    model_name: it.model_name,
+    quantity: it.quantity || 1
+  }));
 
   if (items.length === 0) {
     showToast("Dəstə ən azı 1 avadanlıq əlavə edin", "warn");

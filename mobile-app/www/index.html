@@ -534,9 +534,16 @@
       </div>
 
       <div style="margin-bottom: 12px;">
-        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:6px;">Dəstə Daxil Olan Avadanlıqlar</label>
-        <div id="kit-builder-items-list" style="display:flex; flex-direction:column; gap:6px; max-height:160px; overflow-y:auto; margin-bottom:8px;"></div>
-        <button class="sheet-btn outline" style="padding:8px; font-size:12px;" onclick="addKitBuilderRow()">+ Avadanlıq Əlavə Et</button>
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:6px;">Seçilmiş avadanlıqlar</label>
+        <div id="kit-builder-items-list" style="display:flex; flex-direction:column; gap:6px; max-height:130px; overflow-y:auto; margin-bottom:10px;"></div>
+
+        <label style="display:block; font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:6px;">Axtar və əlavə et</label>
+        <div class="search-wrapper" style="margin-bottom:8px;">
+          <span class="search-icon-pos" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+          <input type="text" id="kit-create-search-input" class="search-input" placeholder="Model axtar (fx3, godox, softbox)..." oninput="renderKitPickerList('create')">
+        </div>
+        <div id="kit-create-cat-chips" class="chip-scroll" style="padding-bottom:8px;"></div>
+        <div id="kit-create-picker-list" class="kit-picker-list"></div>
       </div>
 
       <button class="sheet-btn orange" onclick="saveNewKit()">💾 Dəsti Yarat</button>
@@ -826,11 +833,17 @@
       <div style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px;">Hazırkı tərkib:</div>
       <div id="kit-edit-current-items" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;"></div>
 
-      <div style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px;">Yeni avadanlıq seçin:</div>
-      <div style="display:flex; gap:8px; margin-bottom:14px;">
-        <select id="kit-add-model-select" class="search-input" style="flex:1; padding:10px 12px; margin:0;"></select>
-        <input type="number" id="kit-add-qty-input" class="search-input" value="1" min="1" style="width:74px; padding:10px 12px; margin:0;">
+      <div style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px;">Yeni avadanlıq axtar və seç:</div>
+      <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
+        <div class="search-wrapper" style="flex:1; margin-bottom:0;">
+          <span class="search-icon-pos" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+          <input type="text" id="kit-add-search-input" class="search-input" placeholder="Model axtar (fx3, godox, softbox)..." oninput="renderKitPickerList('add')">
+        </div>
+        <input type="number" id="kit-add-qty-input" class="search-input" value="1" min="1" title="Say" style="width:72px; padding:11px 10px; margin:0; text-align:center;">
       </div>
+      <input type="hidden" id="kit-add-model-select" value="">
+      <div id="kit-add-cat-chips" class="chip-scroll" style="padding-bottom:8px;"></div>
+      <div id="kit-add-picker-list" class="kit-picker-list" style="margin-bottom:12px;"></div>
 
       <button class="sheet-btn orange" onclick="saveAddKitItem()">✅ Dəstə Əlavə Et</button>
       <button class="sheet-btn outline" onclick="closeAllSheets()">Bağla</button>
