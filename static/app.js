@@ -79,8 +79,8 @@ const CATEGORY_ICONS = {
   'Simsiz ötürücülər': '📡',
   'Softbox və modifikatorlar': `<img src="${ASSET_PREFIX}icons/softbox.svg?v=6" class="cat-svg-icon" alt="Softbox">`,
   'İşıq aksesuarları': `<img src="${ASSET_PREFIX}icons/lighting_acc.svg?v=6" class="cat-svg-icon" alt="İşıq aksesuarları">`,
-  'Çantalar': '💼',
-  'Digər avadanlıqlar': '🧰'
+  'Çantalar': `<svg class="cat-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/></svg>`,
+  'Digər avadanlıqlar': `<svg class="cat-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`
 };
 
 const CHEER_MESSAGES = [
@@ -859,28 +859,28 @@ function renderCatalog() {
       const isChecked = bulkSelectMode && isAvail && selectedBulkCodes.has(item.code);
 
       let topBadge = isMine
-        ? `<span class="tag-badge tag-avail">📸 Məndə</span>`
+        ? `<span class="tag-badge tag-avail"><span class="status-dot teal"></span>Məndə</span>`
         : isAvail
-        ? `<span class="tag-badge tag-avail">✅ Hazır</span>`
-        : `<span class="tag-badge tag-inuse">🔴 ${escapeHtml(holderName.split(' ')[0])}</span>`;
+        ? `<span class="tag-badge tag-avail"><span class="status-dot green"></span>Hazır</span>`
+        : `<span class="tag-badge tag-inuse"><span class="status-dot amber"></span>${escapeHtml(holderName.split(' ')[0])}</span>`;
       if (bulkSelectMode && isAvail) {
-        topBadge = `<span class="tag-badge ${isChecked ? 'tag-avail' : ''}" style="font-size:11px;">${isChecked ? '☑️ Seçildi' : '⬜ Seç'}</span>`;
+        topBadge = `<span class="tag-badge ${isChecked ? 'tag-avail' : ''}" style="font-size:11px;">${isChecked ? 'Seçildi' : 'Seç'}</span>`;
       }
 
       let extraTags = '';
-      if (item.is_stationary) extraTags += `<span class="tag-badge tag-stat">📌 Daimi</span>`;
-      if (item.condition === 'broken') extraTags += `<span class="tag-badge tag-dmg">💔 Sınıq</span>`;
-      else if (item.condition === 'minor_defect') extraTags += `<span class="tag-badge tag-dmg">⚠️ Qüsur</span>`;
+      if (item.is_stationary) extraTags += `<span class="tag-badge tag-stat">Daimi</span>`;
+      if (item.condition === 'broken') extraTags += `<span class="tag-badge tag-dmg">Sınıq</span>`;
+      else if (item.condition === 'minor_defect') extraTags += `<span class="tag-badge tag-dmg">Qüsur</span>`;
 
       let actionBtn = '';
       if (bulkSelectMode && isAvail) {
-        actionBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 12px; font-size:11px; ${isChecked ? 'background:var(--green);' : 'background:var(--bg-base); color:var(--text-primary); border:1px solid var(--border-highlight); box-shadow:none;'}" onclick="event.stopPropagation(); toggleBulkCode('${item.code}')">${isChecked ? '☑️ Seçildi' : '➕ Seç'}</button>`;
+        actionBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 13px; font-size:11.5px; ${isChecked ? 'background:var(--green);' : 'background:var(--bg-slot); color:var(--text-primary); box-shadow:none;'}" onclick="event.stopPropagation(); toggleBulkCode('${item.code}')">${isChecked ? 'Seçildi' : '+ Seç'}</button>`;
       } else if (isMine) {
-        actionBtn = `<button type="button" class="mg-return-btn" style="padding:7px 12px; font-size:11px;" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">↩ Qaytar</button>`;
+        actionBtn = `<button type="button" class="mg-return-btn" style="padding:7px 13px; font-size:11.5px;" onclick="event.stopPropagation(); openReturnConfirmSheet('${item.code}')">Qaytar</button>`;
       } else if (isAvail) {
-        actionBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 12px; font-size:11px;" onclick="event.stopPropagation(); executeOneTouchGrab('${item.code}')">✋ Götür</button>`;
+        actionBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 14px; font-size:11.5px;" onclick="event.stopPropagation(); executeOneTouchGrab('${item.code}')">Götür</button>`;
       } else {
-        actionBtn = `<button type="button" class="btn-transfer-touch" style="padding:7px 12px; font-size:11px;" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">🤝 Təhvil Al</button>`;
+        actionBtn = `<button type="button" class="btn-transfer-touch" style="padding:7px 13px; font-size:11.5px;" onclick="event.stopPropagation(); openTransferSheet('${item.code}')">Təhvil al</button>`;
       }
 
       const statusClass = (item.condition === 'broken') ? 'is-broken' : isMine ? 'is-mine' : isAvail ? 'is-avail' : 'is-inuse';
@@ -920,13 +920,13 @@ function renderCatalog() {
 
     let primaryBtn = '';
     if (bulkSelectMode && availCodes.length > 0) {
-      primaryBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 11px; font-size:11px; ${allGroupChecked ? 'background:var(--green);' : ''}" onclick='event.stopPropagation(); toggleGroupBulkCodes(${JSON.stringify(availCodes)})'>${allGroupChecked ? '☑️ Hamısı seçilib' : `➕ Seç (${availCodes.length})`}</button>`;
+      primaryBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 12px; font-size:11.5px; ${allGroupChecked ? 'background:var(--green);' : ''}" onclick='event.stopPropagation(); toggleGroupBulkCodes(${JSON.stringify(availCodes)})'>${allGroupChecked ? 'Hamısı seçilib' : `+ Seç (${availCodes.length})`}</button>`;
     } else if (availUnits.length > 0) {
-      primaryBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 12px; font-size:11px;" onclick="event.stopPropagation(); executeOneTouchGrab('${availUnits[0].code}')">✋ 1 ədəd Götür</button>`;
+      primaryBtn = `<button type="button" class="btn-grab-touch" style="padding:7px 13px; font-size:11.5px;" onclick="event.stopPropagation(); executeOneTouchGrab('${availUnits[0].code}')">1 ədəd götür</button>`;
     } else if (mineUnits.length > 0) {
-      primaryBtn = `<button type="button" class="mg-return-btn" style="padding:7px 11px; font-size:11px;" onclick="event.stopPropagation(); openReturnConfirmSheet('${mineUnits[0].code}')">↩ Qaytar</button>`;
+      primaryBtn = `<button type="button" class="mg-return-btn" style="padding:7px 12px; font-size:11.5px;" onclick="event.stopPropagation(); openReturnConfirmSheet('${mineUnits[0].code}')">Qaytar</button>`;
     } else if (inUseUnits.length > 0) {
-      primaryBtn = `<button type="button" class="btn-transfer-touch" style="padding:7px 11px; font-size:11px;" onclick="event.stopPropagation(); openTransferSheet('${inUseUnits[0].code}')">🤝 Təhvil Al</button>`;
+      primaryBtn = `<button type="button" class="btn-transfer-touch" style="padding:7px 12px; font-size:11.5px;" onclick="event.stopPropagation(); openTransferSheet('${inUseUnits[0].code}')">Təhvil al</button>`;
     }
 
     const unitsHtml = isExpanded ? `
@@ -937,24 +937,24 @@ function renderCatalog() {
           const uHolder = u.current_holder_id ? STATE.users.find(x => x.id === u.current_holder_id) : null;
           const uChecked = bulkSelectMode && uAvail && selectedBulkCodes.has(u.code);
           const uBadge = uMine
-            ? `<span class="tag-badge tag-avail">📸 Məndə</span>`
+            ? `<span class="tag-badge tag-avail"><span class="status-dot teal"></span>Məndə</span>`
             : uAvail
-            ? `<span class="tag-badge tag-avail">✅ Hazır</span>`
-            : `<span class="tag-badge tag-inuse">🔴 ${uHolder ? escapeHtml(uHolder.name.split(' ')[0]) : 'Əldə'}</span>`;
+            ? `<span class="tag-badge tag-avail"><span class="status-dot green"></span>Hazır</span>`
+            : `<span class="tag-badge tag-inuse"><span class="status-dot amber"></span>${uHolder ? escapeHtml(uHolder.name.split(' ')[0]) : 'Əldə'}</span>`;
           let uBtn = '';
           if (bulkSelectMode && uAvail) {
-            uBtn = `<button type="button" class="btn-grab-touch" style="padding:5px 9px; font-size:11px; ${uChecked ? 'background:var(--green);' : ''}" onclick="toggleBulkCode('${u.code}')">${uChecked ? '☑️' : '➕'}</button>`;
+            uBtn = `<button type="button" class="btn-grab-touch" style="padding:5px 10px; font-size:11px; ${uChecked ? 'background:var(--green);' : ''}" onclick="toggleBulkCode('${u.code}')">${uChecked ? 'Seçildi' : '+ Seç'}</button>`;
           } else if (uMine) {
-            uBtn = `<button type="button" class="mg-return-btn" style="padding:5px 9px; font-size:11px;" onclick="openReturnConfirmSheet('${u.code}')">↩ Qaytar</button>`;
+            uBtn = `<button type="button" class="mg-return-btn" style="padding:5px 10px; font-size:11px;" onclick="openReturnConfirmSheet('${u.code}')">Qaytar</button>`;
           } else if (uAvail) {
-            uBtn = `<button type="button" class="btn-grab-touch" style="padding:5px 9px; font-size:11px;" onclick="executeOneTouchGrab('${u.code}')">✋ Götür</button>`;
+            uBtn = `<button type="button" class="btn-grab-touch" style="padding:5px 11px; font-size:11px;" onclick="executeOneTouchGrab('${u.code}')">Götür</button>`;
           } else {
-            uBtn = `<button type="button" class="btn-transfer-touch" style="padding:5px 9px; font-size:11px;" onclick="openTransferSheet('${u.code}')">🤝 Təhvil Al</button>`;
+            uBtn = `<button type="button" class="btn-transfer-touch" style="padding:5px 10px; font-size:11px;" onclick="openTransferSheet('${u.code}')">Təhvil al</button>`;
           }
           return `
             <div class="gear-unit-row ${uChecked ? 'bulk-selected' : ''}" onclick="${(bulkSelectMode && uAvail) ? `toggleBulkCode('${u.code}')` : `openGearDetails('${u.code}')`}">
               <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
-                <span style="font-weight:900; font-size:12px;">#${String(u.unit_number).padStart(2, '0')}</span>
+                <span class="mono" style="font-weight:700; font-size:12px;">#${String(u.unit_number).padStart(2, '0')}</span>
                 <span class="gr-code-pill">${escapeHtml(u.code)}</span>
                 ${uBadge}
               </div>
@@ -971,18 +971,19 @@ function renderCatalog() {
           <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
             <div class="gr-icon">${icon}</div>
             <div style="min-width:0;">
-              <div class="gr-title">${escapeHtml(grp.name)} <span class="tag-badge" style="font-size:11px; margin-left:4px;">${units.length} ədəd</span></div>
-              <div class="gr-meta" style="margin-top:3px;">
-                <span class="tag-badge tag-avail">✅ ${availUnits.length} hazır</span>
-                ${mineUnits.length ? `<span class="tag-badge tag-avail">📸 ${mineUnits.length} məndə</span>` : ''}
-                ${inUseUnits.length ? `<span class="tag-badge tag-inuse">🔴 ${inUseUnits.length} əldə</span>` : ''}
+              <div class="gr-title">${escapeHtml(grp.name)} <span class="tag-badge" style="font-size:10.5px; margin-left:4px; background:var(--bg-slot);">${units.length} ədəd</span></div>
+              <div class="gr-meta" style="margin-top:4px;">
+                <span class="tag-badge tag-avail"><span class="status-dot green"></span>${availUnits.length} hazır</span>
+                ${mineUnits.length ? `<span class="tag-badge tag-avail"><span class="status-dot teal"></span>${mineUnits.length} məndə</span>` : ''}
+                ${inUseUnits.length ? `<span class="tag-badge tag-inuse"><span class="status-dot amber"></span>${inUseUnits.length} əldə</span>` : ''}
               </div>
             </div>
           </div>
           <div class="gear-group-header-actions">
             ${primaryBtn}
             <button type="button" class="gear-dropdown-btn ${isExpanded ? 'open' : ''}" onclick="event.stopPropagation(); toggleModelDropdown('${safeKeyAttr}')">
-              ${isExpanded ? '▴ Bağla' : `▾ Siyahı (${units.length})`}
+              <span>${isExpanded ? 'Bağla' : `Siyahı (${units.length})`}</span>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(${isExpanded ? '180deg' : '0deg'}); transition:transform 0.16s;"><path d="m6 9 6 6 6-6"/></svg>
             </button>
           </div>
         </div>
@@ -2394,18 +2395,6 @@ window.addEventListener('popstate', () => {
   }
 });
 
-function quickGrabFlow() {
-  switchNavTab('catalog');
-  setCatalogCategory('all');
-  const inp = document.getElementById('catalog-search-input');
-  if (inp) {
-    inp.value = '';
-    inp.focus();
-    inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-  showToast("Götürmək istədiyiniz avadanlığı seçin ✋", "success");
-}
-
 function quickReturnFlow() {
   if (!CURRENT_USER) return;
   const myItems = (STATE.items || []).filter(i => i.current_holder_id === CURRENT_USER.id);
@@ -2426,7 +2415,7 @@ function toggleTheme() {
   document.body.setAttribute('data-theme', next);
   localStorage.setItem('tc_theme_v10', next);
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#f4f6fb' : '#07080d');
+  if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#F3F2EE' : '#0B0C0F');
   vibrate([20]);
 }
 
