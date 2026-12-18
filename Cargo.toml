@@ -1,0 +1,11 @@
+[workspace]
+members = ["rust-shared", "rust-backend", "rust-frontend"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = false
+codegen-units = 1
+
+[profile.release.package.tech-control-server]
+strip = "symbols"

@@ -1,0 +1,42 @@
+[package]
+name = "tech-control-frontend"
+version = "19.0.0"
+edition = "2021"
+
+[dependencies]
+tech-control-shared = { path = "../rust-shared" }
+leptos = { version = "0.8", features = ["csr"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+console_error_panic_hook = "0.1"
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+  "Window",
+  "Document",
+  "Element",
+  "HtmlElement",
+  "HtmlInputElement",
+  "HtmlSelectElement",
+  "HtmlTextAreaElement",
+  "Storage",
+  "Event",
+  "KeyboardEvent",
+  "MouseEvent",
+  "File",
+  "FileList",
+  "Blob",
+  "FormData",
+  "Headers",
+  "Request",
+  "RequestInit",
+  "RequestMode",
+  "Response",
+  "Url",
+  "Location",
+  "Navigator",
+]

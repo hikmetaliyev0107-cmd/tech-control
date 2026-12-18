@@ -1,5 +1,5 @@
 // Tech Control Service Worker v17 — Network-first App Shell (never caches API or uploads)
-const CACHE_NAME = 'tech-control-v18.2';
+const CACHE_NAME = 'tech-control-v19.0';
 const SHELL_URLS = [
   '/',
   '/download',
@@ -59,7 +59,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname.startsWith('/static/')) {
+  if (
+    url.pathname.startsWith('/static/') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.wasm')
+  ) {
     event.respondWith(
       fetch(req)
         .then((res) => {

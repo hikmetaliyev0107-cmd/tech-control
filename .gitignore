@@ -12,3 +12,8 @@ mobile-app/android/build/
 mobile-app/android/app/build/
 mobile-app/android/capacitor-cordova-android-plugins/
 mobile-app/ios/App/CapApp-SPM/symlinks/
+target/
+dist/
+*.pdb
+*.cloud_tmp
+*.restore_tmp
