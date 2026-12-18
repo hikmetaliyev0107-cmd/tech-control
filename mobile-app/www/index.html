@@ -7,14 +7,14 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="TechControl">
-  <meta name="theme-color" content="#F3F2EE">
+  <meta name="theme-color" content="#F6F8FC">
   <title>Tech Control — Avadanlıq İdarəetmə Sistemi</title>
   <link rel="manifest" >
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body data-theme="light">
@@ -126,11 +126,13 @@
     <section id="my-gear-shelf" class="my-gear-container hidden">
       <div class="section-header">
         <div class="section-title">
-          <span>📸 MƏNDƏ OLANLAR</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:var(--orange);flex-shrink:0;"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          <span>MƏNDƏ OLANLAR</span>
           <span id="my-gear-badge" class="section-counter">0</span>
         </div>
         <button id="btn-bulk-return-shelf" type="button" class="mg-return-btn" style="display:none; padding:6px 12px; font-size:11px;" onclick="openBulkReturnSheet()">
-          ↩️ Hamısını Qaytar
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+          <span>Hamısını Qaytar</span>
         </button>
       </div>
       <div id="my-kits-return-strip" style="display:none; flex-wrap:wrap; gap:6px; margin-bottom:8px;"></div>
@@ -887,7 +889,7 @@
   <script>
     window.TC_API_BASE = 'https://tech-control.onrender.com';
     window.TC_ASSET_PREFIX = './';
-    window.TC_APK_VERSION = '18.1';
+    window.TC_APK_VERSION = '18.2';
   </script>
   <script src="./app.js"></script>
 </body>

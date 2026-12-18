@@ -215,7 +215,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const savedTheme = localStorage.getItem('tc_theme_v10') || 'light';
   document.body.setAttribute('data-theme', savedTheme);
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', savedTheme === 'light' ? '#f4f6fb' : '#07080d');
+  if (metaTheme) metaTheme.setAttribute('content', savedTheme === 'light' ? '#F6F8FC' : '#090B10');
 
   // Hide redundant install prompts when already running as an installed iOS/Android app
   if (isStandaloneApp()) {
@@ -2594,7 +2594,7 @@ function toggleTheme() {
   document.body.setAttribute('data-theme', next);
   localStorage.setItem('tc_theme_v10', next);
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#F3F2EE' : '#0B0C0F');
+  if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#F6F8FC' : '#090B10');
   vibrate([20]);
 }
 

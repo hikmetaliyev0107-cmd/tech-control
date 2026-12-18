@@ -1,5 +1,5 @@
 // Tech Control Service Worker v17 — Network-first App Shell (never caches API or uploads)
-const CACHE_NAME = 'tech-control-v18.1';
+const CACHE_NAME = 'tech-control-v18.2';
 const SHELL_URLS = [
   '/',
   '/download',

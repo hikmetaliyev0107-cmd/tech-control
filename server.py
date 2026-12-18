@@ -36,7 +36,7 @@ app = FastAPI(title="Tech Control API", version="2.0.0")
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "app": "Tech Control", "app_version": "18.1", "cloud_persistence": bool(os.environ.get("DATABASE_URL"))}
+    return {"status": "ok", "app": "Tech Control", "app_version": "18.2", "cloud_persistence": bool(os.environ.get("DATABASE_URL"))}
 
 app.add_middleware(
     CORSMiddleware,
@@ -603,7 +603,7 @@ def get_state(x_auth_token: Optional[str] = Header(None)):
     conn.close()
     
     return {
-        "app_version": "18.1",
+        "app_version": "18.2",
         "studios": studios,
         "users": users,
         "items": items,
@@ -1977,7 +1977,7 @@ def get_apk_file():
     if os.path.exists(APK_PATH):
         response = FileResponse(
             APK_PATH, 
-            filename="TechControl-v18.1.apk",
+            filename="TechControl-v18.2.apk",
             media_type="application/vnd.android.package-archive"
         )
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
