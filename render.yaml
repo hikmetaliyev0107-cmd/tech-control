@@ -1,5 +1,7 @@
 services:
   - type: web
     name: tech-control
-    env: docker
+    env: python
     plan: free
+    buildCommand: bash render_build.sh
+    startCommand: ./tech-control-server

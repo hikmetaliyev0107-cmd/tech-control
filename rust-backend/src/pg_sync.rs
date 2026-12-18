@@ -1,14 +1,68 @@
 use std::{
     io::{Read, Write},
     path::Path,
+    sync::Arc,
 };
 
 use flate2::{read::ZlibDecoder, write::ZlibEncoder, Compression};
-use native_tls::TlsConnector;
-use postgres_native_tls::MakeTlsConnector;
 use rusqlite::{backup::Backup, Connection};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{ClientConfig, DigitallySignedStruct, Error as TlsError, SignatureScheme};
+use tokio_postgres::NoTls;
+use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::db::{now_iso, open_sqlite_conn, AppContext};
+
+#[derive(Debug)]
+struct AcceptAnyCertVerifier;
+
+impl ServerCertVerifier for AcceptAnyCertVerifier {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, TlsError> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, TlsError> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, TlsError> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
 
 async fn connect_pg(dsn_raw: &str) -> Result<tokio_postgres::Client, String> {
     let dsn = if let Some(rest) = dsn_raw.strip_prefix("postgres://") {
@@ -17,23 +71,52 @@ async fn connect_pg(dsn_raw: &str) -> Result<tokio_postgres::Client, String> {
         dsn_raw.to_string()
     };
 
-    let tls_builder = TlsConnector::builder()
-        .danger_accept_invalid_certs(true)
-        .build()
-        .map_err(|e| format!("TLS build failed: {}", e))?;
-    let tls = MakeTlsConnector::new(tls_builder);
+    if dsn.contains("sslmode=disable") {
+        let (client, connection) = tokio_postgres::connect(&dsn, NoTls)
+            .await
+            .map_err(|e| format!("PG NoTls connect failed: {}", e))?;
+        tokio::spawn(async move {
+            if let Err(e) = connection.await {
+                eprintln!("[WARN] PG connection task ended: {}", e);
+            }
+        });
+        return Ok(client);
+    }
 
-    let (client, connection) = tokio_postgres::connect(&dsn, tls)
-        .await
-        .map_err(|e| format!("PG connect failed: {}", e))?;
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls_cfg = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("TLS versions err: {}", e))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AcceptAnyCertVerifier))
+        .with_no_client_auth();
+    let tls = MakeRustlsConnect::new(tls_cfg);
 
-    tokio::spawn(async move {
-        if let Err(e) = connection.await {
-            eprintln!("[WARN] PG connection task ended: {}", e);
+    match tokio_postgres::connect(&dsn, tls).await {
+        Ok((client, connection)) => {
+            tokio::spawn(async move {
+                if let Err(e) = connection.await {
+                    eprintln!("[WARN] PG TLS connection task ended: {}", e);
+                }
+            });
+            Ok(client)
         }
-    });
-
-    Ok(client)
+        Err(_tls_err) => {
+            // Fallback to NoTls for Render internal VPC Postgres sockets without SSL enabled
+            let clean_dsn = dsn
+                .replace("?sslmode=prefer", "")
+                .replace("&sslmode=prefer", "");
+            let (client, connection) = tokio_postgres::connect(&clean_dsn, NoTls)
+                .await
+                .map_err(|e| format!("PG connect failed: {}", e))?;
+            tokio::spawn(async move {
+                if let Err(e) = connection.await {
+                    eprintln!("[WARN] PG NoTls fallback connection ended: {}", e);
+                }
+            });
+            Ok(client)
+        }
+    }
 }
 
 pub async fn restore_db_from_cloud(db_path: &Path, pg_url: Option<&str>) {
@@ -82,7 +165,10 @@ pub async fn restore_db_from_cloud(db_path: &Path, pg_url: Option<&str>) {
                     return;
                 }
                 let ok_users = open_sqlite_conn(&tmp_path)
-                    .and_then(|c| c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get::<_, i64>(0)).map_err(Into::into))
+                    .and_then(|c| {
+                        c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get::<_, i64>(0))
+                            .map_err(Into::into)
+                    })
                     .unwrap_or(0);
                 if ok_users > 0 {
                     for suf in ["-wal", "-shm"] {
@@ -92,7 +178,10 @@ pub async fn restore_db_from_cloud(db_path: &Path, pg_url: Option<&str>) {
                     if let Err(e) = std::fs::rename(&tmp_path, db_path) {
                         eprintln!("[WARN] Cloud DB rename failed: {}", e);
                     } else {
-                        println!("Cloud DB snapshot restored successfully ({} users).", ok_users);
+                        println!(
+                            "Cloud DB snapshot restored successfully ({} users).",
+                            ok_users
+                        );
                     }
                 } else {
                     let _ = std::fs::remove_file(&tmp_path);
@@ -100,7 +189,6 @@ pub async fn restore_db_from_cloud(db_path: &Path, pg_url: Option<&str>) {
             }
         }
         Ok(None) => {
-            // No cloud snapshot yet: seed initial snapshot
             let _ = push_snapshot(db_path, dsn).await;
         }
         Err(e) => {
@@ -120,7 +208,9 @@ pub async fn push_snapshot(db_path: &Path, dsn: &str) -> Result<(), String> {
             let src = Connection::open(&db_path_owned).map_err(|e| e.to_string())?;
             let mut dst = Connection::open(&tmp_path).map_err(|e| e.to_string())?;
             let backup = Backup::new(&src, &mut dst).map_err(|e| e.to_string())?;
-            backup.run_to_completion(100, std::time::Duration::from_millis(10), None).map_err(|e| e.to_string())?;
+            backup
+                .run_to_completion(100, std::time::Duration::from_millis(10), None)
+                .map_err(|e| e.to_string())?;
         }
         let raw = std::fs::read(&tmp_path).map_err(|e| e.to_string())?;
         let _ = std::fs::remove_file(&tmp_path);
@@ -166,7 +256,6 @@ pub fn spawn_cloud_sync_worker(ctx: AppContext) {
     tokio::spawn(async move {
         loop {
             ctx.pg_notify.notified().await;
-            // Small coalesce delay for rapid sequences
             tokio::time::sleep(std::time::Duration::from_millis(350)).await;
             let _guard = ctx.pg_sync_lock.lock().await;
             if let Err(e) = push_snapshot(&ctx.db_path, &dsn).await {

@@ -12,6 +12,7 @@ include_files = [
     'Cargo.lock',
     'Dockerfile',
     'render.yaml',
+    'render_build.sh',
     'server.py',
     'init_sqlite.py',
     'requirements.txt',
