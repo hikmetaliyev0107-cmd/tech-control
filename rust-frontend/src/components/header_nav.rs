@@ -5,8 +5,9 @@ use tech_control_shared::{ApiOk, BulkCheckoutReq};
 
 use crate::api::{api_post_json, api_url, fetch_app_state, load_chat_messages};
 use crate::bridge::{
-    get_role_badge_class, tc_apply_theme, tc_format_time_az, tc_get_apk_version,
-    tc_get_asset_prefix, tc_is_capacitor, tc_trigger_confetti, vibrate_action, vibrate_short,
+    get_role_badge_class, tc_apply_theme, tc_confirm, tc_format_time_az, tc_get_apk_version,
+    tc_get_asset_prefix, tc_is_capacitor, tc_open_url, tc_trigger_confetti, vibrate_action,
+    vibrate_short,
 };
 use crate::icons::{render_category_icon, render_user_avatar};
 use crate::state::{ActiveSheet, ActiveTab, AppStore};
@@ -108,10 +109,19 @@ pub fn TopHeader(store: AppStore) -> impl IntoView {
             if tc_is_capacitor() && !apk_ver.is_empty() && !srv_ver.is_empty() && apk_ver != srv_ver {
                 let enc: String = js_sys::encode_uri_component(&srv_ver).into();
                 let href = api_url(&format!("/api/apk/techcontrol.apk?v={}", enc));
+                let href_click = href.clone();
                 view! {
                   <div id="apk-update-banner" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin:10px 18px 0;background:var(--orange-bg);border:1px solid var(--orange);border-radius:14px;font-size:12px;font-weight:700;">
                     <span>{format!("Yeni tətbiq versiyası (v{}) çıxıb", srv_ver)}</span>
-                    <a href=href style="padding:6px 12px;border-radius:9px;background:var(--orange);color:#fff;text-decoration:none;font-weight:800;white-space:nowrap;">"Yenilə"</a>
+                    <button
+                      type="button"
+                      style="padding:6px 12px;border-radius:9px;border:none;background:var(--orange);color:#fff;font-weight:800;white-space:nowrap;cursor:pointer;"
+                      on:click=move |_| {
+                          vibrate_action();
+                          store.show_toast("Yeniləmə yüklənir...", "success");
+                          tc_open_url(&href_click);
+                      }
+                    >"Yenilə"</button>
                   </div>
                 }.into_any()
             } else {
@@ -405,6 +415,9 @@ pub fn FloatingBulkBar(store: AppStore) -> impl IntoView {
             .into_iter()
             .collect();
         if codes.is_empty() {
+            return;
+        }
+        if !tc_confirm(&format!("Seçilmiş {} avadanlığı götürmək istəyirsiniz?", codes.len())) {
             return;
         }
         vibrate_action();

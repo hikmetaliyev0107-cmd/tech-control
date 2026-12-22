@@ -110,15 +110,17 @@ async fn full_api_flow_against_snapshot() {
     assert_eq!(health["app_version"], "19.0");
     assert_eq!(health["runtime"], "rust");
 
-    // 2. /api/state (unauthenticated -> 174 items, 9 users, empty history)
-    let (st, state) = send_req(&app, Method::GET, "/api/state", None, None).await;
+    // 2. Unauthenticated /api/state -> 401 UNAUTHORIZED; /api/auth/users -> 9 minimal users without phone
+    let (st, _) = send_req(&app, Method::GET, "/api/state", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    let (st, auth_users) = send_req(&app, Method::GET, "/api/auth/users", None, None).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(state["items"].as_array().unwrap().len(), 174);
-    let users = state["users"].as_array().unwrap();
+    let users = auth_users["users"].as_array().unwrap();
     assert_eq!(users.len(), 9);
     assert_eq!(users.iter().find(|u| u["id"] == "u1").unwrap()["role"], "ADMIN");
     assert_eq!(users.iter().find(|u| u["id"] == "u3").unwrap()["role"], "REJİSSOR");
-    assert_eq!(state["history"].as_array().unwrap().len(), 0);
+    assert!(users[0].get("phone").is_none());
 
     // 3. Clear u1 & u4 password in ephemeral copy so test can log in without knowing real user secrets
     {
@@ -148,10 +150,35 @@ async fn full_api_flow_against_snapshot() {
     assert_eq!(st, StatusCode::OK);
     let op_tok = login_u4["token"].as_str().unwrap().to_string();
 
-    // 4. Authenticated /api/auth/me & /api/state includes history for admin
+    // 4. Authenticated /api/auth/me & /api/state (174 items, includes history for admin)
     let (st, me) = send_req(&app, Method::GET, "/api/auth/me", Some(&admin_tok), None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(me["user"]["id"], "u1");
+
+    let (st, state) = send_req(&app, Method::GET, "/api/state", Some(&admin_tok), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(state["items"].as_array().unwrap().len(), 174);
+
+    // Security checks: invalid role rejected, backup query-token rejected
+    let (st, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/users/update",
+        Some(&admin_tok),
+        Some(json!({"users": [{"id": "u4", "name": "Test", "role": "SUPERHACKER"}]})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let (st, _) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/backup?token={}", admin_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
 
     // 5. Pick an available item and checkout -> handover -> return
     let first_avail_code = state["items"]

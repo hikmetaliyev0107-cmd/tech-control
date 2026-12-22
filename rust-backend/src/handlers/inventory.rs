@@ -16,7 +16,7 @@ use tech_control_shared::{
 };
 
 use crate::{
-    auth::{extract_token, require_admin, require_auth, resolve_session_user},
+    auth::{require_admin, require_auth},
     db::{checkpoint_wal, now_iso, AppContext},
     error::ApiError,
 };
@@ -103,16 +103,12 @@ pub async fn get_state(
     State(ctx): State<AppContext>,
     headers: HeaderMap,
 ) -> Result<Json<AppStateDto>, ApiError> {
-    let token = extract_token(&headers);
     let ctx_clone = ctx.clone();
 
     let state = tokio::task::spawn_blocking(move || -> Result<AppStateDto, ApiError> {
         let conn = ctx_clone.open_conn()?;
-        let auth_user = resolve_session_user(&conn, token.as_deref())?;
-        let is_admin = auth_user
-            .as_ref()
-            .map(|u| u.role == "ADMIN")
-            .unwrap_or(false);
+        let auth_user = require_auth(&conn, &headers)?;
+        let is_admin = auth_user.role == "ADMIN";
 
         let mut stmt = conn.prepare("SELECT id, code, name, COALESCE(description,'') FROM studios ORDER BY id")?;
         let studios = stmt
@@ -287,9 +283,9 @@ pub async fn get_state(
         let available = items.iter().filter(|i| i.status == "available").count();
         let damaged = damages.iter().filter(|d| !d.resolved).count();
 
-        let chat_meta = if let Some(u) = &auth_user {
-            let p1 = format!("dm:{}:%", u.id);
-            let p2 = format!("dm:%:{}", u.id);
+        let chat_meta = {
+            let p1 = format!("dm:{}:%", auth_user.id);
+            let p2 = format!("dm:%:{}", auth_user.id);
             let latest: Option<(String, String, String, String)> = conn
                 .query_row(
                     "SELECT id, channel, sender_id, created_at FROM chat_messages
@@ -314,8 +310,6 @@ pub async fn get_state(
                 latest_sender_id,
                 latest_channel,
             })
-        } else {
-            None
         };
 
         Ok(AppStateDto {

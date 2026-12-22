@@ -6,7 +6,7 @@ pub mod pg_sync;
 
 use axum::{
     extract::DefaultBodyLimit,
-    http::{header, HeaderValue, Request},
+    http::{header, HeaderName, HeaderValue, Method, Request},
     middleware::{self, Next},
     response::Response,
     routing::{get, post},
@@ -23,6 +23,10 @@ use crate::handlers::{auth as h_auth, inventory as h_inv, media_backup_chat as h
 async fn no_cache_middleware(req: Request<axum::body::Body>, next: Next) -> Response {
     let path = req.uri().path().to_string();
     let mut res = next.run(req).await;
+    res.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     if path.starts_with("/api/") && path != "/api/backup" {
         let h = res.headers_mut();
         h.insert(
@@ -54,6 +58,7 @@ pub fn build_router(ctx: AppContext) -> Router {
         .route("/sw.js", get(h_mbc::serve_sw))
         .route("/api/apk/techcontrol.apk", get(h_mbc::get_apk_file))
         // Auth
+        .route("/api/auth/users", get(h_auth::auth_users))
         .route("/api/auth/login", post(h_auth::auth_login))
         .route("/api/auth/me", get(h_auth::auth_me))
         .route("/api/auth/change-password", post(h_auth::auth_change_password))
@@ -122,7 +127,20 @@ pub fn build_router(ctx: AppContext) -> Router {
         .nest_service("/uploads", uploads_service)
         .fallback_service(dist_service)
         .layer(DefaultBodyLimit::max(40 * 1024 * 1024))
-        .layer(CorsLayer::permissive())
+        .layer(
+            CorsLayer::new()
+                .allow_origin([
+                    HeaderValue::from_static("https://tech-control.onrender.com"),
+                    HeaderValue::from_static("https://localhost"),
+                    HeaderValue::from_static("capacitor://localhost"),
+                ])
+                .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+                .allow_headers([
+                    header::CONTENT_TYPE,
+                    header::AUTHORIZATION,
+                    HeaderName::from_static("x-auth-token"),
+                ]),
+        )
         .layer(middleware::from_fn(no_cache_middleware))
         .with_state(ctx)
 }

@@ -4,7 +4,7 @@ use leptos::prelude::*;
 use tech_control_shared::{MeResponse, UserDto};
 use wasm_bindgen::{closure::Closure, JsCast};
 
-use crate::api::{api_get, fetch_app_state, force_relogin, load_chat_messages};
+use crate::api::{api_get, fetch_app_state, fetch_login_users, force_relogin, load_chat_messages};
 use crate::bridge::{ls_get, ls_remove, ls_set, tc_apply_theme, tc_has_install_prompt, tc_is_standalone};
 use crate::components::admin::{AdminTab, HistoryTab};
 use crate::components::catalog::CatalogTab;
@@ -70,6 +70,18 @@ pub fn App() -> impl IntoView {
         });
         let _ = w.add_event_listener_with_callback("popstate", pb.as_ref().unchecked_ref());
         pb.forget();
+
+        // Dismiss transient popups/attach menus/toasts when scrolling the screen
+        let sc = Closure::<dyn Fn()>::new(move || {
+            if store.chat_attach_open.get_untracked() {
+                store.chat_attach_open.set(false);
+            }
+            if store.toast.get_untracked().visible {
+                store.toast.update(|t| t.visible = false);
+            }
+        });
+        let _ = w.add_event_listener_with_callback("scroll", sc.as_ref().unchecked_ref());
+        sc.forget();
     }
 
     // URL tab deep-link (?tab=chat|kits|...)
@@ -94,7 +106,6 @@ pub fn App() -> impl IntoView {
 
     // Initial state & session verification + background polling
     leptos::task::spawn_local(async move {
-        let _ = fetch_app_state(&store).await;
         if store.current_user.get_untracked().is_some() && store.auth_token.get_untracked().is_some() {
             match api_get::<MeResponse>(&store, "/api/auth/me").await {
                 Ok(me) => {
@@ -102,30 +113,42 @@ pub fn App() -> impl IntoView {
                         ls_set("tc_user", &js);
                     }
                     store.current_user.set(Some(me.user));
+                    let _ = fetch_app_state(&store).await;
                 }
                 Err(e) if e == "Sessiya bitdi" => {
                     force_relogin(&store, Some("Sessiya bitdi — zəhmət olmasa şifrənizlə daxil olun"));
+                    let _ = fetch_login_users(&store).await;
                 }
-                Err(_) => {}
+                Err(_) => {
+                    let _ = fetch_app_state(&store).await;
+                }
             }
         } else {
+            let _ = fetch_login_users(&store).await;
             // If server was waking up from cold start, retry fast until users arrive
             for _ in 0..8 {
-                if !store.app_state.get_untracked().users.is_empty() {
+                if !store.cached_users.get_untracked().is_empty() {
                     break;
                 }
                 sleep_ms(2500).await;
-                let _ = fetch_app_state(&store).await;
+                let _ = fetch_login_users(&store).await;
             }
         }
     });
 
-    // Live polling loop: 7s for general state, 3s for active chat
+    // Live polling loop: 7s for general state, 3s for active chat (paused when tab is hidden)
     leptos::task::spawn_local(async move {
         let mut tick: u32 = 0;
         loop {
             sleep_ms(3000).await;
             tick = tick.wrapping_add(1);
+            let is_hidden = web_sys::window()
+                .and_then(|w| w.document())
+                .map(|d| d.visibility_state() == web_sys::VisibilityState::Hidden)
+                .unwrap_or(false);
+            if is_hidden {
+                continue;
+            }
             if store.current_user.get_untracked().is_some() {
                 if store.active_tab.get_untracked() == ActiveTab::Chat {
                     load_chat_messages(&store, false).await;
@@ -133,8 +156,8 @@ pub fn App() -> impl IntoView {
                 if tick % 2 == 0 {
                     let _ = fetch_app_state(&store).await;
                 }
-            } else if tick % 2 == 0 {
-                let _ = fetch_app_state(&store).await;
+            } else if tick % 2 == 0 && store.cached_users.get_untracked().is_empty() {
+                let _ = fetch_login_users(&store).await;
             }
         }
     });

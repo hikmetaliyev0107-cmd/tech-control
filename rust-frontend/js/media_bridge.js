@@ -76,8 +76,54 @@
   };
 
   window.tcOpenUrl = function (url) {
-    window.open(url, '_blank');
+    if (!url) return;
+    if (window.Capacitor) {
+      const opened = window.open(url, '_system');
+      if (opened) return;
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
+
+  // Swipe-down gesture to close bottom sheets cleanly on mobile
+  (function initSheetSwipeClose() {
+    let startY = null;
+    let activeOverlay = null;
+    let activeCard = null;
+    document.addEventListener('touchstart', (e) => {
+      const overlay = e.target.closest && e.target.closest('.sheet-overlay.active');
+      if (!overlay) return;
+      const card = overlay.querySelector('.sheet-card, .sheet-content, .sheet');
+      if (!card) return;
+      if (card.scrollTop > 2) return;
+      startY = e.touches[0].clientY;
+      activeOverlay = overlay;
+      activeCard = card;
+    }, { passive: true });
+    document.addEventListener('touchmove', (e) => {
+      if (startY === null || !activeCard) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy > 0 && activeCard.scrollTop <= 2) {
+        activeCard.style.transform = `translateY(${Math.min(dy * 0.6, 160)}px)`;
+      }
+    }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      if (startY === null || !activeOverlay || !activeCard) return;
+      const dy = (e.changedTouches && e.changedTouches[0]) ? (e.changedTouches[0].clientY - startY) : 0;
+      activeCard.style.transform = '';
+      if (dy > 70 && activeCard.scrollTop <= 2) {
+        activeOverlay.click();
+      }
+      startY = null;
+      activeOverlay = null;
+      activeCard = null;
+    }, { passive: true });
+  })();
 
   window.tcClickById = function (id) {
     const el = document.getElementById(id);

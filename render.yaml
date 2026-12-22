@@ -5,3 +5,10 @@ services:
     plan: free
     buildCommand: bash render_build.sh
     startCommand: ./tech-control-server
+    envVars:
+      - key: TC_UPLOADS_DIR
+        value: /app/uploads
+    disk:
+      name: tech-control-uploads
+      mountPath: /app/uploads
+      sizeGB: 1

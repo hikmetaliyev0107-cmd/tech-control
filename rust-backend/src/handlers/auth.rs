@@ -5,8 +5,8 @@ use axum::{
 };
 use rusqlite::params;
 use tech_control_shared::{
-    AdminResetPasswordReq, ApiOk, ChangePasswordReq, LoginReq, LoginResponse, MeResponse,
-    UpdateUsersReq,
+    AdminResetPasswordReq, ApiOk, ChangePasswordReq, LoginReq, LoginResponse, LoginUserDto,
+    LoginUsersResponse, MeResponse, UpdateUsersReq,
 };
 
 use crate::{
@@ -18,6 +18,37 @@ use crate::{
     error::ApiError,
     pg_sync::push_snapshot,
 };
+
+pub async fn auth_users(State(ctx): State<AppContext>) -> Result<Json<LoginUsersResponse>, ApiError> {
+    let ctx_clone = ctx.clone();
+    let users = tokio::task::spawn_blocking(move || -> Result<Vec<LoginUserDto>, ApiError> {
+        let conn = ctx_clone.open_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, name, role, COALESCE(avatar,'🎬'), COALESCE(password_hash,'')
+             FROM users ORDER BY id",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                let pw_hash: String = r.get(4)?;
+                Ok(LoginUserDto {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    role: r.get(2)?,
+                    avatar: r.get(3)?,
+                    has_password: !pw_hash.is_empty(),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    })
+    .await
+    .map_err(ApiError::db)??;
+
+    Ok(Json(LoginUsersResponse {
+        success: true,
+        users,
+    }))
+}
 
 pub async fn auth_login(
     State(ctx): State<AppContext>,
@@ -78,9 +109,10 @@ pub async fn auth_login(
         }
 
         let token = generate_token();
+        let expires_at = (chrono::Utc::now() + chrono::Duration::days(14)).to_rfc3339();
         tx.execute(
-            "INSERT INTO sessions (token, user_id, created_at) VALUES (?1, ?2, ?3)",
-            params![token, user.id, now],
+            "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
+            params![token, user.id, now, expires_at],
         )?;
         tx.commit()?;
         checkpoint_wal(&conn);
@@ -139,6 +171,8 @@ pub async fn auth_change_password(
     let ctx_clone = ctx.clone();
     let cur_pw = req.current_password.trim().to_string();
 
+    let current_tok = extract_token(&headers).unwrap_or_default();
+
     tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
         let mut conn = ctx_clone.open_conn()?;
         let auth_user = require_auth(&conn, &headers)?;
@@ -150,6 +184,10 @@ pub async fn auth_change_password(
         tx.execute(
             "UPDATE users SET password_hash = ?1 WHERE id = ?2",
             params![hash_password(&new_pw), auth_user.id],
+        )?;
+        tx.execute(
+            "DELETE FROM sessions WHERE user_id = ?1 AND token != ?2",
+            params![auth_user.id, current_tok],
         )?;
         tx.commit()?;
         checkpoint_wal(&conn);
@@ -240,10 +278,16 @@ pub async fn auth_logout(
         tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
             let conn = ctx_clone.open_conn()?;
             conn.execute("DELETE FROM sessions WHERE token = ?1", params![tok])?;
+            checkpoint_wal(&conn);
             Ok(())
         })
         .await
         .map_err(ApiError::db)??;
+
+        if let Some(dsn) = ctx.pg_url.as_deref().filter(|s| !s.is_empty()) {
+            let _pg = ctx.pg_sync_lock.lock().await;
+            let _ = push_snapshot(&ctx.db_path, dsn).await;
+        }
     }
 
     Ok(Json(ApiOk {
@@ -270,7 +314,24 @@ pub async fn update_users(
         let auth_user = require_auth(&conn, &headers)?;
         let is_admin = auth_user.role == "ADMIN";
 
+        const ALLOWED_ROLES: [&str; 6] = [
+            "OPERATOR",
+            "İŞIQ RƏSSAMI",
+            "TEXNİK",
+            "REJİSSOR",
+            "ADMIN",
+            "VIEWER",
+        ];
+
         for u in &req.users {
+            if let Some(r) = u.role.as_deref() {
+                if !ALLOWED_ROLES.contains(&r) {
+                    return Err(ApiError::BadRequest(format!(
+                        "İcazə verilməyən rol: {}",
+                        r
+                    )));
+                }
+            }
             if !is_admin {
                 if u.id != auth_user.id {
                     return Err(ApiError::Forbidden(

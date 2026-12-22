@@ -105,24 +105,42 @@ pub fn resolve_session_user(conn: &Connection, token: Option<&str>) -> Result<Op
     }
     let row = conn
         .query_row(
-            "SELECT u.id, u.name, u.role, COALESCE(u.phone,''), COALESCE(u.avatar,'👤'), COALESCE(u.password_hash,''), COALESCE(u.created_at,'')
+            "SELECT u.id, u.name, u.role, COALESCE(u.phone,''), COALESCE(u.avatar,'👤'), COALESCE(u.password_hash,''), COALESCE(u.created_at,''), COALESCE(s.expires_at,'')
              FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.token = ?1",
             params![tok],
             |r| {
-                Ok(UserRow {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    role: r.get(2)?,
-                    phone: r.get(3)?,
-                    avatar: r.get(4)?,
-                    password_hash: r.get(5)?,
-                    created_at: r.get(6)?,
-                })
+                Ok((
+                    UserRow {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        role: r.get(2)?,
+                        phone: r.get(3)?,
+                        avatar: r.get(4)?,
+                        password_hash: r.get(5)?,
+                        created_at: r.get(6)?,
+                    },
+                    r.get::<_, String>(7)?,
+                ))
             },
         )
         .optional()?;
-    Ok(row)
+    let Some((user, expires_at)) = row else {
+        return Ok(None);
+    };
+    let exp = expires_at.trim();
+    if !exp.is_empty() {
+        let now = chrono::Utc::now();
+        let expired = match chrono::DateTime::parse_from_rfc3339(exp) {
+            Ok(dt) => dt.with_timezone(&chrono::Utc) <= now,
+            Err(_) => exp <= now.to_rfc3339().as_str(),
+        };
+        if expired {
+            let _ = conn.execute("DELETE FROM sessions WHERE token = ?1", params![tok]);
+            return Ok(None);
+        }
+    }
+    Ok(Some(user))
 }
 
 pub fn require_auth(conn: &Connection, headers: &HeaderMap) -> Result<UserRow, ApiError> {

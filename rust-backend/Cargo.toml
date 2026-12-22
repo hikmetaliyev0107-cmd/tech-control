@@ -28,6 +28,7 @@ mime_guess = "2"
 tokio-postgres = "0.7"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-postgres-rustls = "0.13"
+webpki-roots = "0.26"
 
 [dev-dependencies]
 http-body-util = "0.1"

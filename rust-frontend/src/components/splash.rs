@@ -1,12 +1,12 @@
 use leptos::prelude::*;
 use tech_control_shared::{LoginReq, LoginResponse, UserDto};
 
-use crate::api::{api_post_json, fetch_app_state, save_session};
+use crate::api::{api_post_json, fetch_app_state, fetch_login_users, save_session};
 use crate::bridge::{
     get_role_badge_class, tc_get_asset_prefix, trigger_pwa_install, vibrate_action, vibrate_error,
 };
 use crate::icons::render_user_avatar;
-use crate::state::AppStore;
+use crate::state::{sleep_ms, AppStore};
 
 #[component]
 pub fn SplashScreen(store: AppStore) -> impl IntoView {
@@ -15,6 +15,7 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
     let pw_confirm = RwSignal::new(String::new());
     let show_pw = RwSignal::new(false);
     let submitting = RwSignal::new(false);
+    let auto_check_seq = RwSignal::new(0u64);
 
     let users_list = Memo::new(move |_| {
         let st = store.app_state.get();
@@ -39,6 +40,8 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
             store.show_toast("Şifrələr uyğun gəlmir, yenidən yoxlayın!", "error");
             return;
         }
+        // Cancel any pending debounced auto-login check
+        auto_check_seq.update(|s| *s = s.wrapping_add(1));
         submitting.set(true);
         leptos::task::spawn_local(async move {
             let req = LoginReq {
@@ -63,6 +66,47 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
                 }
             }
             submitting.set(false);
+        });
+    };
+
+    let schedule_auto_login = move |val: String| {
+        let Some(user) = pending_user.get_untracked() else {
+            return;
+        };
+        if !user.has_password || submitting.get_untracked() {
+            return;
+        }
+        let trimmed = val.trim().to_string();
+        let seq = auto_check_seq.get_untracked().wrapping_add(1);
+        auto_check_seq.set(seq);
+        if trimmed.chars().count() < 4 {
+            return;
+        }
+        let uid = user.id.clone();
+        leptos::task::spawn_local(async move {
+            sleep_ms(450).await;
+            if auto_check_seq.get_untracked() != seq || submitting.get_untracked() {
+                return;
+            }
+            if store.current_user.get_untracked().is_some() {
+                return;
+            }
+            let req = LoginReq {
+                user_id: uid,
+                password: trimmed,
+            };
+            if let Ok(resp) =
+                api_post_json::<LoginReq, LoginResponse>(&store, "/api/auth/login", &req).await
+            {
+                if auto_check_seq.get_untracked() == seq && store.current_user.get_untracked().is_none() {
+                    save_session(&store, &resp.token, &resp.user);
+                    vibrate_action();
+                    pending_user.set(None);
+                    pw_input.set(String::new());
+                    pw_confirm.set(String::new());
+                    let _ = fetch_app_state(&store).await;
+                }
+            }
         });
     };
 
@@ -101,7 +145,7 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
                                     <button type="button" class="btn-upload-avatar" on:click=move |_| {
                                         store.show_toast("Server yoxlanılır...", "success");
                                         leptos::task::spawn_local(async move {
-                                            let _ = fetch_app_state(&store).await;
+                                            let _ = fetch_login_users(&store).await;
                                         });
                                     }>"🔄 Yenidən Yüklə"</button>
                                   </div>
@@ -113,6 +157,7 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
                                     let role_lbl = if u.role.is_empty() { "OPERATOR".to_string() } else { u.role.clone() };
                                     view! {
                                       <div class="user-select-row" on:click=move |_| {
+                                          auto_check_seq.update(|s| *s = s.wrapping_add(1));
                                           pw_input.set(String::new());
                                           pw_confirm.set(String::new());
                                           show_pw.set(false);
@@ -166,7 +211,11 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
                               placeholder="Şifrə (ən azı 4 simvol)"
                               style="padding-right:42px;"
                               prop:value=move || pw_input.get()
-                              on:input=move |ev| pw_input.set(event_target_value(&ev))
+                              on:input=move |ev| {
+                                  let v = event_target_value(&ev);
+                                  pw_input.set(v.clone());
+                                  schedule_auto_login(v);
+                              }
                               on:keydown=move |ev| {
                                   if ev.key() == "Enter" { do_login(); }
                               }
@@ -195,7 +244,10 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
                           }}
 
                           <button type="button" class="sheet-btn orange" style="margin-bottom:8px;" disabled=move || submitting.get() on:click=move |_| do_login()>{btn_lbl}</button>
-                          <button type="button" class="sheet-btn outline" on:click=move |_| pending_user.set(None)>"⬅️ Başqa İstifadəçi Seç"</button>
+                          <button type="button" class="sheet-btn outline" on:click=move |_| {
+                              auto_check_seq.update(|s| *s = s.wrapping_add(1));
+                              pending_user.set(None);
+                          }>"⬅️ Başqa İstifadəçi Seç"</button>
                         </div>
                       }.into_any()
                   }

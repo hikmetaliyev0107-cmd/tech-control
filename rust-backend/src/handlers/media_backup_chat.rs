@@ -207,19 +207,21 @@ pub async fn upload_chat_media(
         .map(|e| format!(".{}", e.to_ascii_lowercase()))
         .unwrap_or_default();
 
-    let blocked = [
-        ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".sh", ".msi", ".dll", ".html", ".htm", ".svg",
-        ".js", ".mjs", ".php", ".py",
-    ];
-    if blocked.contains(&ext.as_str()) {
+    let image_exts = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic"];
+    let voice_exts = [".webm", ".ogg", ".oga", ".mp3", ".m4a", ".wav", ".aac", ".opus"];
+    let video_exts = [".mp4", ".mov", ".m4v", ".mkv", ".avi"];
+    let doc_exts = [".pdf", ".txt", ".docx", ".xlsx"];
+
+    if !ext.is_empty()
+        && !image_exts.contains(&ext.as_str())
+        && !voice_exts.contains(&ext.as_str())
+        && !video_exts.contains(&ext.as_str())
+        && !doc_exts.contains(&ext.as_str())
+    {
         return Err(ApiError::BadRequest(
             "Bu fayl növünə təhlükəsizlik səbəbilə icazə verilmir".to_string(),
         ));
     }
-
-    let image_exts = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic"];
-    let voice_exts = [".webm", ".ogg", ".oga", ".mp3", ".m4a", ".wav", ".aac", ".opus"];
-    let video_exts = [".mp4", ".mov", ".m4v", ".mkv", ".avi"];
 
     let media_type = match kind_hint.as_deref() {
         Some(h @ ("voice" | "video" | "image" | "file")) => h.to_string(),
@@ -237,12 +239,15 @@ pub async fn upload_chat_media(
 
     if ext.is_empty() {
         ext = match media_type.as_str() {
-            "image" => ".jpg",
-            "voice" => ".webm",
-            "video" => ".mp4",
-            _ => ".bin",
-        }
-        .to_string();
+            "image" => ".jpg".to_string(),
+            "voice" => ".webm".to_string(),
+            "video" => ".mp4".to_string(),
+            _ => {
+                return Err(ApiError::BadRequest(
+                    "Bu fayl növünə təhlükəsizlik səbəbilə icazə verilmir".to_string(),
+                ));
+            }
+        };
     }
 
     if data.len() > 35 * 1024 * 1024 {
@@ -272,29 +277,15 @@ pub async fn upload_chat_media(
     }))
 }
 
-#[derive(Deserialize)]
-pub struct BackupQuery {
-    #[serde(default)]
-    pub token: Option<String>,
-}
-
 pub async fn export_backup(
     State(ctx): State<AppContext>,
     headers: HeaderMap,
-    Query(q): Query<BackupQuery>,
 ) -> Result<Response, ApiError> {
-    let tok = extract_token(&headers).or(q.token);
     let ctx_clone = ctx.clone();
 
     let raw = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
         let conn = ctx_clone.open_conn()?;
-        let user = resolve_session_user(&conn, tok.as_deref())?;
-        let is_admin = user.map(|u| u.role == "ADMIN").unwrap_or(false);
-        if !is_admin {
-            return Err(ApiError::Forbidden(
-                "Baza nüsxəsini yalnız Admin yükləyə bilər".to_string(),
-            ));
-        }
+        let _admin = require_admin(&conn, &headers)?;
         if !ctx_clone.db_path.exists() {
             return Err(ApiError::NotFound("Baza tapılmadı".to_string()));
         }
@@ -328,6 +319,16 @@ pub async fn import_backup(
     headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Result<Json<ApiOk>, ApiError> {
+    let ctx_auth = ctx.clone();
+    let headers_auth = headers.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let conn = ctx_auth.open_conn()?;
+        let _admin = require_admin(&conn, &headers_auth)?;
+        Ok(())
+    })
+    .await
+    .map_err(ApiError::db)??;
+
     let mut raw_opt: Option<Vec<u8>> = None;
     while let Some(field) = multipart
         .next_field()
@@ -358,10 +359,6 @@ pub async fn import_backup(
     let ctx_clone = ctx.clone();
 
     let u_cnt = tokio::task::spawn_blocking(move || -> Result<i64, ApiError> {
-        let conn = ctx_clone.open_conn()?;
-        let _admin = require_admin(&conn, &headers)?;
-        drop(conn);
-
         let tmp_restore = ctx_clone.db_path.with_extension("db.restore_tmp");
         std::fs::write(&tmp_restore, &raw).map_err(ApiError::db)?;
 

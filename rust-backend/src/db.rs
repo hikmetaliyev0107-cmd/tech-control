@@ -77,7 +77,8 @@ pub fn init_migrations(db_path: &Path) -> Result<(), ApiError> {
         CREATE TABLE IF NOT EXISTS sessions (
             token TEXT PRIMARY KEY,
             user_id TEXT NOT NULL,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            expires_at TEXT DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS studios (
@@ -195,6 +196,7 @@ pub fn init_migrations(db_path: &Path) -> Result<(), ApiError> {
     )?;
 
     ensure_column(&conn, "users", "password_hash", "TEXT DEFAULT ''")?;
+    ensure_column(&conn, "sessions", "expires_at", "TEXT DEFAULT ''")?;
     ensure_column(&conn, "items", "active_kit_id", "TEXT DEFAULT NULL")?;
     ensure_column(&conn, "items", "active_kit_name", "TEXT DEFAULT NULL")?;
     ensure_column(&conn, "chat_messages", "media_type", "TEXT")?;

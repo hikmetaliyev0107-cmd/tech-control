@@ -4,7 +4,7 @@ use leptos::prelude::*;
 use tech_control_shared::{ApiOk, CheckoutReq, ItemDto};
 
 use crate::api::{api_post_json, fetch_app_state};
-use crate::bridge::{first_word, score_prefix_match, tc_trigger_confetti, vibrate_action, vibrate_short};
+use crate::bridge::{first_word, score_prefix_match, tc_confirm, tc_trigger_confetti, vibrate_action, vibrate_short};
 use crate::icons::{render_category_icon, CATEGORIES};
 use crate::state::{ActiveSheet, AppStore};
 
@@ -14,6 +14,17 @@ pub fn grab_one_item(store: AppStore, code: String) {
     };
     if u.role == "VIEWER" {
         store.show_toast("Viewer rejimindəsiniz — avadanlıq götürmək icazəniz yoxdur", "warn");
+        return;
+    }
+    let item_label = store
+        .app_state
+        .get_untracked()
+        .items
+        .into_iter()
+        .find(|i| i.code == code)
+        .map(|i| format!("{} #{:02} ({})", i.name, i.unit_number, i.code))
+        .unwrap_or_else(|| code.clone());
+    if !tc_confirm(&format!("Bu avadanlığı götürmək istəyirsiniz?\n\n{}", item_label)) {
         return;
     }
     vibrate_action();

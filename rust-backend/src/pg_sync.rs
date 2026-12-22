@@ -6,62 +6,22 @@ use std::{
 
 use flate2::{read::ZlibDecoder, write::ZlibEncoder, Compression};
 use rusqlite::{backup::Backup, Connection};
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, DigitallySignedStruct, Error as TlsError, SignatureScheme};
+use rustls::{ClientConfig, RootCertStore};
 use tokio_postgres::NoTls;
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::db::{now_iso, open_sqlite_conn, AppContext};
 
-#[derive(Debug)]
-struct AcceptAnyCertVerifier;
-
-impl ServerCertVerifier for AcceptAnyCertVerifier {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: UnixTime,
-    ) -> Result<ServerCertVerified, TlsError> {
-        Ok(ServerCertVerified::assertion())
+fn is_explicit_local_no_tls(dsn: &str) -> bool {
+    if !dsn.contains("sslmode=disable") {
+        return false;
     }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, TlsError> {
-        rustls::crypto::verify_tls12_signature(
-            message,
-            cert,
-            dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
-        )
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, TlsError> {
-        rustls::crypto::verify_tls13_signature(
-            message,
-            cert,
-            dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
-        )
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider()
-            .signature_verification_algorithms
-            .supported_schemes()
-    }
+    dsn.contains("@localhost")
+        || dsn.contains("@127.0.0.1")
+        || dsn.contains("://localhost")
+        || dsn.contains("://127.0.0.1")
+        || dsn.contains("host=localhost")
+        || dsn.contains("host=127.0.0.1")
 }
 
 async fn connect_pg(dsn_raw: &str) -> Result<tokio_postgres::Client, String> {
@@ -71,7 +31,7 @@ async fn connect_pg(dsn_raw: &str) -> Result<tokio_postgres::Client, String> {
         dsn_raw.to_string()
     };
 
-    if dsn.contains("sslmode=disable") {
+    if is_explicit_local_no_tls(&dsn) {
         let (client, connection) = tokio_postgres::connect(&dsn, NoTls)
             .await
             .map_err(|e| format!("PG NoTls connect failed: {}", e))?;
@@ -83,40 +43,26 @@ async fn connect_pg(dsn_raw: &str) -> Result<tokio_postgres::Client, String> {
         return Ok(client);
     }
 
+    let mut root_store = RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let tls_cfg = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| format!("TLS versions err: {}", e))?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(AcceptAnyCertVerifier))
+        .with_root_certificates(root_store)
         .with_no_client_auth();
     let tls = MakeRustlsConnect::new(tls_cfg);
 
-    match tokio_postgres::connect(&dsn, tls).await {
-        Ok((client, connection)) => {
-            tokio::spawn(async move {
-                if let Err(e) = connection.await {
-                    eprintln!("[WARN] PG TLS connection task ended: {}", e);
-                }
-            });
-            Ok(client)
+    let (client, connection) = tokio_postgres::connect(&dsn, tls)
+        .await
+        .map_err(|e| format!("PG TLS connect failed: {}", e))?;
+    tokio::spawn(async move {
+        if let Err(e) = connection.await {
+            eprintln!("[WARN] PG TLS connection task ended: {}", e);
         }
-        Err(_tls_err) => {
-            // Fallback to NoTls for Render internal VPC Postgres sockets without SSL enabled
-            let clean_dsn = dsn
-                .replace("?sslmode=prefer", "")
-                .replace("&sslmode=prefer", "");
-            let (client, connection) = tokio_postgres::connect(&clean_dsn, NoTls)
-                .await
-                .map_err(|e| format!("PG connect failed: {}", e))?;
-            tokio::spawn(async move {
-                if let Err(e) = connection.await {
-                    eprintln!("[WARN] PG NoTls fallback connection ended: {}", e);
-                }
-            });
-            Ok(client)
-        }
-    }
+    });
+    Ok(client)
 }
 
 pub async fn restore_db_from_cloud(db_path: &Path, pg_url: Option<&str>) {

@@ -289,7 +289,10 @@ pub fn ChatTab(store: AppStore) -> impl IntoView {
                 <div id="chat-channel-sub" style="font-size: 11px; color: var(--text-muted); font-weight: 600;">{move || channel_header.get().1}</div>
               </div>
               <button type="button" class="btn-upload-avatar" style="padding: 6px 10px; font-size: 11px;" on:click=move |_| {
-                  leptos::task::spawn_local(async move { load_chat_messages(&store, true).await; });
+                  store.show_toast("Mesajlar yenilənir...", "success");
+                  leptos::task::spawn_local(async move {
+                      load_chat_messages(&store, true).await;
+                  });
               }>"🔄 Yenilə"</button>
             </div>
 

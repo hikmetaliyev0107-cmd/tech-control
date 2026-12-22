@@ -2,12 +2,12 @@ use std::collections::HashMap;
 
 use leptos::prelude::*;
 use serde::{de::DeserializeOwned, Serialize};
-use tech_control_shared::{AppStateDto, ChatListResponse, UserDto};
+use tech_control_shared::{AppStateDto, ChatListResponse, LoginUsersResponse, UserDto};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{FormData, Headers, Request, RequestInit, RequestMode, Response};
 
-use crate::bridge::{ls_get, ls_remove, ls_set, tc_get_api_base, tc_open_url};
+use crate::bridge::{ls_get, ls_remove, ls_set, tc_get_api_base};
 use crate::state::{ActiveSheet, AppStore};
 
 pub fn api_url(path: &str) -> String {
@@ -244,10 +244,49 @@ fn compute_state_signature(st: &AppStateDto) -> String {
     )
 }
 
+pub async fn fetch_login_users(store: &AppStore) -> bool {
+    let url = format!("/api/auth/users?t={}", crate::bridge::now_millis());
+    match raw_fetch(&url, "GET", None, false, None).await {
+        Ok((status, body)) if (200..300).contains(&status) => {
+            if let Ok(resp) = serde_json::from_str::<LoginUsersResponse>(&body) {
+                let users: Vec<UserDto> = resp
+                    .users
+                    .into_iter()
+                    .map(|u| UserDto {
+                        id: u.id,
+                        name: u.name,
+                        role: u.role,
+                        phone: String::new(),
+                        avatar: u.avatar,
+                        created_at: String::new(),
+                        has_password: u.has_password,
+                    })
+                    .collect();
+                if !users.is_empty() {
+                    if let Ok(ujson) = serde_json::to_string(&users) {
+                        ls_set("tc_cached_users", &ujson);
+                    }
+                    store.cached_users.set(users);
+                }
+                return true;
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
 pub async fn fetch_app_state(store: &AppStore) -> bool {
     let tok = get_auth_token(store);
+    if tok.is_empty() {
+        return false;
+    }
     let url = format!("/api/state?t={}", crate::bridge::now_millis());
     match raw_fetch(&url, "GET", None, false, Some(&tok)).await {
+        Ok((401, _)) => {
+            force_relogin(store, Some("Sessiya bitdi — zəhmət olmasa şifrənizlə daxil olun"));
+            false
+        }
         Ok((status, body)) if (200..300).contains(&status) => {
             if let Ok(next_state) = serde_json::from_str::<AppStateDto>(&body) {
                 let next_sig = compute_state_signature(&next_state);
@@ -318,8 +357,51 @@ pub fn mark_channel_seen(store: &AppStore, channel: &str, last_id: &str) {
 }
 
 pub fn open_backup_download(store: &AppStore) {
-    let tok = get_auth_token(store);
-    let enc: String = js_sys::encode_uri_component(&tok).into();
-    tc_open_url(&api_url(&format!("/api/backup?token={}", enc)));
+    let store = *store;
+    let tok = get_auth_token(&store);
+    if tok.is_empty() {
+        store.show_toast("Əvvəlcə daxil olun", "warn");
+        return;
+    }
     store.show_toast("Baza nüsxəsi yüklənir...", "success");
+    leptos::task::spawn_local(async move {
+        let Ok(headers) = Headers::new() else { return; };
+        let _ = headers.set("X-Auth-Token", &tok);
+        let opts = RequestInit::new();
+        opts.set_method("GET");
+        opts.set_mode(RequestMode::Cors);
+        opts.set_headers(&headers);
+        let Ok(req) = Request::new_with_str_and_init(&api_url("/api/backup"), &opts) else {
+            store.show_toast("Backup sorğusu yaradılmadı", "error");
+            return;
+        };
+        let Some(window) = web_sys::window() else { return; };
+        let Ok(resp_val) = JsFuture::from(window.fetch_with_request(&req)).await else {
+            store.show_toast("Serverlə əlaqə kəsildi", "error");
+            return;
+        };
+        let Ok(resp) = resp_val.dyn_into::<Response>() else { return; };
+        if resp.status() == 401 {
+            force_relogin(&store, Some("Sessiya bitdi — zəhmət olmasa şifrənizlə daxil olun"));
+            return;
+        }
+        if !resp.ok() {
+            store.show_toast("Baza nüsxəsini yükləmək mümkün olmadı", "error");
+            return;
+        }
+        let Ok(blob_promise) = resp.blob() else { return; };
+        let Ok(blob_val) = JsFuture::from(blob_promise).await else { return; };
+        let Ok(blob) = blob_val.dyn_into::<web_sys::Blob>() else { return; };
+        let Ok(obj_url) = web_sys::Url::create_object_url_with_blob(&blob) else { return; };
+        if let Some(doc) = window.document() {
+            if let Ok(el) = doc.create_element("a") {
+                if let Ok(a) = el.dyn_into::<web_sys::HtmlAnchorElement>() {
+                    a.set_href(&obj_url);
+                    a.set_download("tech_control_backup.db");
+                    a.click();
+                }
+            }
+        }
+        let _ = web_sys::Url::revoke_object_url(&obj_url);
+    });
 }

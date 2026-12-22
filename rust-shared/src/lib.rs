@@ -19,6 +19,23 @@ pub struct UserDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LoginUserDto {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+    #[serde(default)]
+    pub avatar: String,
+    #[serde(default)]
+    pub has_password: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LoginUsersResponse {
+    pub success: bool,
+    pub users: Vec<LoginUserDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StudioDto {
     pub id: String,
     #[serde(default)]
