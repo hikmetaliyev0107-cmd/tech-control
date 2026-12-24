@@ -262,7 +262,7 @@ pub async fn fetch_login_users(store: &AppStore) -> bool {
                         has_password: u.has_password,
                     })
                     .collect();
-                if !users.is_empty() {
+                if !users.is_empty() && store.cached_users.get_untracked() != users {
                     if let Ok(ujson) = serde_json::to_string(&users) {
                         ls_set("tc_cached_users", &ujson);
                     }
@@ -291,7 +291,7 @@ pub async fn fetch_app_state(store: &AppStore) -> bool {
             if let Ok(next_state) = serde_json::from_str::<AppStateDto>(&body) {
                 let next_sig = compute_state_signature(&next_state);
                 let changed = next_sig != store.last_sig.get_untracked();
-                if !next_state.users.is_empty() {
+                if !next_state.users.is_empty() && store.cached_users.get_untracked() != next_state.users {
                     if let Ok(ujson) = serde_json::to_string(&next_state.users) {
                         ls_set("tc_cached_users", &ujson);
                     }
@@ -299,10 +299,12 @@ pub async fn fetch_app_state(store: &AppStore) -> bool {
                 }
                 if let Some(cur) = store.current_user.get_untracked() {
                     if let Some(fresh_me) = next_state.users.iter().find(|u| u.id == cur.id) {
-                        if let Ok(mjson) = serde_json::to_string(fresh_me) {
-                            ls_set("tc_user", &mjson);
+                        if &cur != fresh_me {
+                            if let Ok(mjson) = serde_json::to_string(fresh_me) {
+                                ls_set("tc_user", &mjson);
+                            }
+                            store.current_user.set(Some(fresh_me.clone()));
                         }
-                        store.current_user.set(Some(fresh_me.clone()));
                     }
                 }
                 if changed || store.app_state.get_untracked().items.is_empty() {
@@ -331,7 +333,9 @@ pub async fn load_chat_messages(store: &AppStore, scroll_to_bottom: bool) {
         let prev_last_id = cur_msgs.last().map(|m| m.id.clone()).unwrap_or_default();
         let changed = msgs.len() != cur_msgs.len() || prev_last_id != new_last_id;
 
-        store.chat_channels_meta.set(data.channels_meta);
+        if store.chat_channels_meta.get_untracked() != data.channels_meta {
+            store.chat_channels_meta.set(data.channels_meta);
+        }
         if changed || scroll_to_bottom {
             store.chat_messages.set(msgs);
             crate::bridge::tc_scroll_to_bottom("chat-messages-box");

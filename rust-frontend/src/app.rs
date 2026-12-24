@@ -162,6 +162,8 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    let is_logged_in = Memo::new(move |_| store.current_user.get().is_some());
+
     view! {
         <>
           <div id="toast" class=move || {
@@ -172,7 +174,7 @@ pub fn App() -> impl IntoView {
             <span id="toast-text">{move || store.toast.get().msg}</span>
           </div>
 
-          {move || if store.current_user.get().is_none() {
+          {move || if !is_logged_in.get() {
               view! { <SplashScreen store=store/> }.into_any()
           } else {
               view! {

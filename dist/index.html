@@ -20,9 +20,9 @@
   <script src="./media_bridge.js"></script>
   
 <script type="module">
-import init, * as bindings from './tech-control-frontend-36ca86f8536e9fd6.js';
+import init, * as bindings from './tech-control-frontend-99e5074f8ba91551.js';
 
-const wasm = await init({ module_or_path: './tech-control-frontend-721943f34df5f195_bg.wasm' });
+const wasm = await init({ module_or_path: './tech-control-frontend-31cd8251b093c9b4_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -31,7 +31,7 @@ window.wasmBindings = bindings;
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>
-<link rel="modulepreload" href="./tech-control-frontend-36ca86f8536e9fd6.js" crossorigin="anonymous" integrity="sha384-hU1ft9b9M+1J4Enbv3ofccPIWjDg2yxCv/siG8tKTIQI2cLZdp8R8D3KMQqDhWBs"><link rel="preload" href="./tech-control-frontend-721943f34df5f195_bg.wasm" crossorigin="anonymous" integrity="sha384-ukG510+cmBbV77Nvdf3AFkIvHl316pA51x4uEME/HTEY9wcFFImJzHEZK/P475Vs" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="./tech-control-frontend-99e5074f8ba91551.js" crossorigin="anonymous" integrity="sha384-LpuN60OyYQ/DgDgf14R+OafmAe9K1cQccSizesFfRJYz02NI2pFQO3CELL1XvKPK"><link rel="preload" href="./tech-control-frontend-31cd8251b093c9b4_bg.wasm" crossorigin="anonymous" integrity="sha384-gbJbsWZWZJEzDMBj3ESz9eXcF4r4JZ7HpdEM+YykrqSLlJy3p/FvkXmFMVKuF5+l" as="fetch" type="application/wasm"></head>
 <body data-theme="light">
   <canvas id="confetti-canvas"></canvas>
   <div id="tc-app-root"></div>
