@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub const APP_VERSION: &str = "19.0";
+pub const APP_VERSION: &str = "19.1";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UserDto {

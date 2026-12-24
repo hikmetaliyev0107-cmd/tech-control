@@ -107,7 +107,7 @@ async fn full_api_flow_against_snapshot() {
     // 1. /health
     let (st, health) = send_req(&app, Method::GET, "/health", None, None).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(health["app_version"], "19.0");
+    assert_eq!(health["app_version"], "19.1");
     assert_eq!(health["runtime"], "rust");
 
     // 2. Unauthenticated /api/state -> 401 UNAUTHORIZED; /api/auth/users -> 9 minimal users without phone
