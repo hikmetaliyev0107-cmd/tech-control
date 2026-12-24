@@ -20,9 +20,9 @@
   <script src="./media_bridge.js"></script>
   
 <script type="module">
-import init, * as bindings from './tech-control-frontend-82fc3e61145d5239.js';
+import init, * as bindings from './tech-control-frontend-b8adbf80b2f77b7f.js';
 
-const wasm = await init({ module_or_path: './tech-control-frontend-969778589b5df9bb_bg.wasm' });
+const wasm = await init({ module_or_path: './tech-control-frontend-33a0eea8d8e39f49_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -31,7 +31,7 @@ window.wasmBindings = bindings;
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>
-<link rel="modulepreload" href="./tech-control-frontend-82fc3e61145d5239.js" crossorigin="anonymous" integrity="sha384-uQGhvD2Jh6Ro0vE/Lejxuwf6BClE+Ir3G2KytTLdP45LLQ0GOJOPfr/GTorVp1oU"><link rel="preload" href="./tech-control-frontend-969778589b5df9bb_bg.wasm" crossorigin="anonymous" integrity="sha384-X3U915xAHLHjBnDJsNNnOyAOCnS5kZk/F8VnpmLuiZfm2uX3Ay/s+LNgx72Ya7Ze" as="fetch" type="application/wasm">  <script>
+<link rel="modulepreload" href="./tech-control-frontend-b8adbf80b2f77b7f.js" crossorigin="anonymous" integrity="sha384-XtNYBYa+/wj9arCTK+4t+wIE/BVPhmd0C+Pr+Es9QdMCVDpwV2cZ8Wu7QlBvXA6+"><link rel="preload" href="./tech-control-frontend-33a0eea8d8e39f49_bg.wasm" crossorigin="anonymous" integrity="sha384-G8ZHWf44Ge5WAgret3fbbICw/jEO/1EWDPjkrlsiuftOnbn2aLGdlGmhjZyVhKGu" as="fetch" type="application/wasm">  <script>
     window.TC_API_BASE = 'https://tech-control.onrender.com';
     window.TC_ASSET_PREFIX = './';
     window.TC_APK_VERSION = '19.0';

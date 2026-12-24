@@ -16,6 +16,7 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
     let show_pw = RwSignal::new(false);
     let submitting = RwSignal::new(false);
     let auto_check_seq = RwSignal::new(0u64);
+    let auto_checking = RwSignal::new(false);
 
     let users_list = Memo::new(move |_| {
         let st = store.app_state.get();
@@ -84,20 +85,21 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
         }
         let uid = user.id.clone();
         leptos::task::spawn_local(async move {
-            sleep_ms(450).await;
+            sleep_ms(250).await;
             if auto_check_seq.get_untracked() != seq || submitting.get_untracked() {
                 return;
             }
             if store.current_user.get_untracked().is_some() {
                 return;
             }
+            auto_checking.set(true);
             let req = LoginReq {
                 user_id: uid,
                 password: trimmed,
             };
-            if let Ok(resp) =
-                api_post_json::<LoginReq, LoginResponse>(&store, "/api/auth/login", &req).await
-            {
+            let res = api_post_json::<LoginReq, LoginResponse>(&store, "/api/auth/login", &req).await;
+            auto_checking.set(false);
+            if let Ok(resp) = res {
                 if auto_check_seq.get_untracked() == seq && store.current_user.get_untracked().is_none() {
                     save_session(&store, &resp.token, &resp.user);
                     vibrate_action();
@@ -216,6 +218,11 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
                                   pw_input.set(v.clone());
                                   schedule_auto_login(v);
                               }
+                              on:change=move |ev| {
+                                  let v = event_target_value(&ev);
+                                  pw_input.set(v.clone());
+                                  schedule_auto_login(v);
+                              }
                               on:keydown=move |ev| {
                                   if ev.key() == "Enter" { do_login(); }
                               }
@@ -243,7 +250,9 @@ pub fn SplashScreen(store: AppStore) -> impl IntoView {
                               ().into_any()
                           }}
 
-                          <button type="button" class="sheet-btn orange" style="margin-bottom:8px;" disabled=move || submitting.get() on:click=move |_| do_login()>{btn_lbl}</button>
+                          <button type="button" class="sheet-btn orange" style="margin-bottom:8px;" disabled=move || submitting.get() on:click=move |_| do_login()>
+                            {move || if submitting.get() || auto_checking.get() { "⏳ Yoxlanılır...".to_string() } else { btn_lbl.to_string() }}
+                          </button>
                           <button type="button" class="sheet-btn outline" on:click=move |_| {
                               auto_check_seq.update(|s| *s = s.wrapping_add(1));
                               pending_user.set(None);
