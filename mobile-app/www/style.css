@@ -103,9 +103,6 @@ select, select option {
 
 body {
   background-color: var(--bg-base);
-  background-image:
-    radial-gradient(ellipse 70% 35% at 20% -10%, rgba(234, 88, 12, 0.07), transparent 65%),
-    radial-gradient(ellipse 65% 35% at 85% -8%, rgba(14, 165, 233, 0.08), transparent 65%);
   color: var(--text-primary);
   min-height: 100dvh;
   padding-top: var(--safe-top);
@@ -117,9 +114,7 @@ body {
 }
 
 [data-theme="dark"] body {
-  background-image:
-    radial-gradient(ellipse 70% 38% at 18% -10%, rgba(255, 122, 26, 0.14), transparent 68%),
-    radial-gradient(ellipse 65% 36% at 88% -6%, rgba(56, 189, 248, 0.11), transparent 68%);
+  background-color: var(--bg-base);
 }
 
 .hidden { display: none !important; }
@@ -374,9 +369,7 @@ body {
   position: sticky;
   top: 0;
   z-index: 100;
-  background: var(--header-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--bg-surface);
   border-bottom: 1px solid var(--border-color);
   padding: 10px 18px;
   display: flex;
@@ -618,10 +611,7 @@ body {
 .gear-tile {
   position: relative;
   overflow: hidden;
-  contain: layout style;
   background: var(--bg-card);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--border-color);
   border-radius: 20px;
   padding: 15px 15px 15px 17px;
@@ -807,9 +797,7 @@ body {
   height: var(--nav-height);
   padding: 6px 8px;
   border-radius: 22px;
-  background: rgba(17, 19, 24, 0.92);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(17, 19, 24, 0.97);
   border: 1px solid rgba(255, 255, 255, 0.10);
   display: flex;
   align-items: center;
@@ -818,7 +806,7 @@ body {
   box-shadow: 0 14px 40px rgba(17, 19, 24, 0.28);
 }
 [data-theme="dark"] .bottom-nav {
-  background: rgba(20, 22, 28, 0.94);
+  background: #14161c;
   box-shadow: 0 14px 44px rgba(0, 0, 0, 0.72);
 }
 

@@ -107,18 +107,67 @@ pub fn TopHeader(store: AppStore) -> impl IntoView {
                 let enc: String = js_sys::encode_uri_component(&srv_ver).into();
                 let href = api_url(&format!("/api/apk/techcontrol.apk?v={}", enc));
                 let href_click = href.clone();
+                let dl_state = RwSignal::new(0u8); // 0=idle, 1=downloading, 2=done, 3=opened_browser
+                let srv_ver_dl = srv_ver.clone();
                 view! {
                   <div id="apk-update-banner" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin:10px 18px 0;background:var(--orange-bg);border:1px solid var(--orange);border-radius:14px;font-size:12px;font-weight:700;">
-                    <span>{format!("Yeni tətbiq versiyası (v{}) çıxıb", srv_ver)}</span>
+                    <span>
+                      {move || match dl_state.get() {
+                          1 => format!("v{} yüklənir, gözləyin...", srv_ver_dl),
+                          2 => format!("✅ v{} yükləndi! Faylı açıb Quraşdır basın", srv_ver_dl),
+                          3 => format!("Brauzerdə v{} yükləməsi açıldı (bildiriş panelinə baxın)", srv_ver_dl),
+                          _ => format!("Yeni tətbiq versiyası (v{}) çıxıb", srv_ver_dl),
+                      }}
+                    </span>
                     <button
                       type="button"
+                      disabled=move || dl_state.get() == 1
                       style="padding:6px 12px;border-radius:9px;border:none;background:var(--orange);color:#fff;font-weight:800;white-space:nowrap;cursor:pointer;"
                       on:click=move |_| {
                           vibrate_action();
+                          let url = href_click.clone();
+                          let ver_name = format!("TechControl-v{}.apk", srv_ver);
+                          dl_state.set(1);
                           store.show_toast("Yeniləmə yüklənir...", "success");
-                          tc_open_url(&href_click);
+                          leptos::task::spawn_local(async move {
+                              use wasm_bindgen::JsCast;
+                              use wasm_bindgen_futures::JsFuture;
+                              let ok = async {
+                                  let w = web_sys::window()?;
+                                  let resp_val = JsFuture::from(w.fetch_with_str(&url)).await.ok()?;
+                                  let resp = resp_val.dyn_into::<web_sys::Response>().ok()?;
+                                  if !resp.ok() { return None; }
+                                  let blob_p = resp.blob().ok()?;
+                                  let blob_v = JsFuture::from(blob_p).await.ok()?;
+                                  let blob = blob_v.dyn_into::<web_sys::Blob>().ok()?;
+                                  let obj_url = web_sys::Url::create_object_url_with_blob(&blob).ok()?;
+                                  let doc = w.document()?;
+                                  let el = doc.create_element("a").ok()?;
+                                  let a = el.dyn_into::<web_sys::HtmlAnchorElement>().ok()?;
+                                  a.set_href(&obj_url);
+                                  a.set_download(&ver_name);
+                                  a.click();
+                                  let _ = web_sys::Url::revoke_object_url(&obj_url);
+                                  Some(())
+                              }.await;
+                              if ok.is_some() {
+                                  dl_state.set(2);
+                                  store.show_toast("✅ Yeniləmə yükləndi! Faylı açıb Quraşdır basın", "success");
+                              } else {
+                                  dl_state.set(3);
+                                  store.show_toast("Brauzerdə yükləmə açıldı — bildiriş panelindən yoxlayın", "warn");
+                                  tc_open_url(&url);
+                              }
+                          });
                       }
-                    >"Yenilə"</button>
+                    >
+                      {move || match dl_state.get() {
+                          1 => "⏳ Yüklənir...",
+                          2 => "Təkrar Yüklə",
+                          3 => "Yenidən Aç",
+                          _ => "Yenilə",
+                      }}
+                    </button>
                   </div>
                 }.into_any()
             } else {

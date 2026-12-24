@@ -15,14 +15,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=19.2">
+  <link rel="stylesheet" href="/static/style.css?v=19.3">
   
   <script src="./media_bridge.js"></script>
   
 <script type="module">
-import init, * as bindings from './tech-control-frontend-99e5074f8ba91551.js';
+import init, * as bindings from './tech-control-frontend-a65f74b165a5b1e9.js';
 
-const wasm = await init({ module_or_path: './tech-control-frontend-31cd8251b093c9b4_bg.wasm' });
+const wasm = await init({ module_or_path: './tech-control-frontend-e0af10cb8adfdedf_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -31,7 +31,7 @@ window.wasmBindings = bindings;
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>
-<link rel="modulepreload" href="./tech-control-frontend-99e5074f8ba91551.js" crossorigin="anonymous" integrity="sha384-LpuN60OyYQ/DgDgf14R+OafmAe9K1cQccSizesFfRJYz02NI2pFQO3CELL1XvKPK"><link rel="preload" href="./tech-control-frontend-31cd8251b093c9b4_bg.wasm" crossorigin="anonymous" integrity="sha384-gbJbsWZWZJEzDMBj3ESz9eXcF4r4JZ7HpdEM+YykrqSLlJy3p/FvkXmFMVKuF5+l" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="./tech-control-frontend-a65f74b165a5b1e9.js" crossorigin="anonymous" integrity="sha384-GdJ0K8Ww7hhnk0ID45FyYHC9+18aZe6HnmMzIbW3H1D7LEbfheIyv14LYlMbl6Nq"><link rel="preload" href="./tech-control-frontend-e0af10cb8adfdedf_bg.wasm" crossorigin="anonymous" integrity="sha384-vJA6gIDS2fpy2jViBhNh0XH2RzE+aowgY5aLtRUbEMhEGuGHhN2cKY6C56v72JsX" as="fetch" type="application/wasm"></head>
 <body data-theme="light">
   <canvas id="confetti-canvas"></canvas>
   <div id="tc-app-root"></div>
