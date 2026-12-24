@@ -52,6 +52,8 @@ pub enum ActiveSheet {
     KitReturn(String),
     KitAddItem(String),
     MobileMore,
+    ConfirmCheckout(String),
+    ConfirmBulkCheckout(Vec<String>),
 }
 
 #[derive(Clone, PartialEq, Eq)]

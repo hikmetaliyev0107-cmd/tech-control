@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
 use leptos::prelude::*;
-use tech_control_shared::{ApiOk, CheckoutReq, ItemDto};
+use tech_control_shared::ItemDto;
 
-use crate::api::{api_post_json, fetch_app_state};
-use crate::bridge::{first_word, score_prefix_match, tc_confirm, tc_trigger_confetti, vibrate_action, vibrate_short};
+use crate::bridge::{first_word, score_prefix_match, vibrate_short};
 use crate::icons::{render_category_icon, CATEGORIES};
 use crate::state::{ActiveSheet, AppStore};
 
@@ -16,33 +15,8 @@ pub fn grab_one_item(store: AppStore, code: String) {
         store.show_toast("Viewer rejimindəsiniz — avadanlıq götürmək icazəniz yoxdur", "warn");
         return;
     }
-    let item_label = store
-        .app_state
-        .get_untracked()
-        .items
-        .into_iter()
-        .find(|i| i.code == code)
-        .map(|i| format!("{} #{:02} ({})", i.name, i.unit_number, i.code))
-        .unwrap_or_else(|| code.clone());
-    if !tc_confirm(&format!("Bu avadanlığı götürmək istəyirsiniz?\n\n{}", item_label)) {
-        return;
-    }
-    vibrate_action();
-    leptos::task::spawn_local(async move {
-        let req = CheckoutReq {
-            item_code: code,
-            user_id: u.id,
-            note: String::new(),
-        };
-        match api_post_json::<CheckoutReq, ApiOk>(&store, "/api/action/checkout", &req).await {
-            Ok(resp) => {
-                tc_trigger_confetti();
-                store.show_toast(format!("🔥 {}", resp.message), "success");
-                let _ = fetch_app_state(&store).await;
-            }
-            Err(e) => store.show_toast(e, "error"),
-        }
-    });
+    vibrate_short();
+    store.active_sheet.set(ActiveSheet::ConfirmCheckout(code));
 }
 
 #[derive(Clone, PartialEq)]
@@ -267,8 +241,8 @@ pub fn CatalogTab(store: AppStore) -> impl IntoView {
                                   store.active_sheet.set(ActiveSheet::GearDetail(code_tile.clone()));
                               }
                           }>
-                            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; width:100%;">
-                              <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+                            <div class="gear-tile-layout">
+                              <div style="display:flex; align-items:center; gap:10px; min-width:0; width:100%;">
                                 <div class="gr-icon">{render_category_icon(&item.category)}</div>
                                 <div style="min-width:0;">
                                   <div class="gr-title" title=item.name.clone()>{format!("{} #{:02}", item.name, item.unit_number)}</div>
@@ -362,8 +336,8 @@ pub fn CatalogTab(store: AppStore) -> impl IntoView {
                               if !s.remove(&gk_toggle) { s.insert(gk_toggle.clone()); }
                           });
                       }>
-                        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; width:100%;">
-                          <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+                        <div class="gear-tile-layout">
+                          <div style="display:flex; align-items:center; gap:10px; min-width:0; width:100%;">
                             <div class="gr-icon">{render_category_icon(&grp.category)}</div>
                             <div style="min-width:0;">
                               <div class="gr-title">

@@ -2,10 +2,10 @@ use std::collections::{BTreeMap, HashSet};
 
 use leptos::prelude::*;
 use tech_control_shared::{
-    AdminResetPasswordReq, ApiOk, BulkReturnReq, ChangePasswordReq, CreateItemReq, CreateKitReq,
-    HandoverReq, HistoryDto, ItemDto, ItemHistoryResponse, KitAddItemsReq, KitItemDto,
-    KitRemoveItemReq, KitReturnReq, ReturnReq, UpdateUsersReq, UploadPhotoResponse,
-    UserUpdateEntry,
+    AdminResetPasswordReq, ApiOk, BulkCheckoutReq, BulkReturnReq, ChangePasswordReq, CheckoutReq,
+    CreateItemReq, CreateKitReq, HandoverReq, HistoryDto, ItemDto, ItemHistoryResponse,
+    KitAddItemsReq, KitItemDto, KitRemoveItemReq, KitReturnReq, ReturnReq, UpdateUsersReq,
+    UploadPhotoResponse, UserUpdateEntry,
 };
 use web_sys::{Blob, FormData};
 
@@ -80,6 +80,8 @@ pub fn SheetsHost(store: AppStore) -> impl IntoView {
             ActiveSheet::KitReturn(kit_id) => view! { <KitReturnSheet store=store kit_id=kit_id/> }.into_any(),
             ActiveSheet::KitAddItem(kit_id) => view! { <KitAddItemSheet store=store kit_id=kit_id/> }.into_any(),
             ActiveSheet::MobileMore => view! { <MobileMoreSheet store=store/> }.into_any(),
+            ActiveSheet::ConfirmCheckout(code) => view! { <ConfirmCheckoutSheet store=store code=code/> }.into_any(),
+            ActiveSheet::ConfirmBulkCheckout(codes) => view! { <ConfirmBulkCheckoutSheet store=store codes=codes/> }.into_any(),
         }}
     }
 }
@@ -1697,6 +1699,107 @@ fn MobileMoreSheet(store: AppStore) -> impl IntoView {
               </a>
               <button type="button" class="sheet-btn outline" on:click=move |_| store.close_sheets()>"Bağla"</button>
             </div>
+          </div>
+        </div>
+    }.into_any()
+}
+
+#[component]
+fn ConfirmCheckoutSheet(store: AppStore, code: String) -> impl IntoView {
+    let item = store
+        .app_state
+        .get_untracked()
+        .items
+        .into_iter()
+        .find(|i| i.code == code);
+    let Some(item) = item else {
+        store.close_sheets();
+        return ().into_any();
+    };
+    let item_code = item.code.clone();
+    let confirm = move |_| {
+        let Some(u) = store.current_user.get_untracked() else {
+            return;
+        };
+        let c = item_code.clone();
+        store.close_sheets();
+        vibrate_action();
+        leptos::task::spawn_local(async move {
+            let req = CheckoutReq {
+                item_code: c,
+                user_id: u.id,
+                note: String::new(),
+            };
+            match api_post_json::<CheckoutReq, ApiOk>(&store, "/api/action/checkout", &req).await {
+                Ok(resp) => {
+                    tc_trigger_confetti();
+                    store.show_toast(format!("🔥 {}", resp.message), "success");
+                    let _ = fetch_app_state(&store).await;
+                }
+                Err(e) => store.show_toast(e, "error"),
+            }
+        });
+    };
+
+    view! {
+        <div class="sheet-overlay active" on:click=move |_| store.close_sheets()>
+          <div class="sheet-panel" on:click=move |ev| ev.stop_propagation()>
+            <div class="sheet-drag-handle"></div>
+            <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
+              <div class="gr-icon" style="width:48px; height:48px; flex-shrink:0;">{render_category_icon(&item.category)}</div>
+              <div style="min-width:0; flex:1;">
+                <div style="font-size:16px; font-weight:900; color:var(--text-primary); line-height:1.25;">{format!("{} #{:02}", item.name, item.unit_number)}</div>
+                <div style="display:flex; align-items:center; gap:6px; margin-top:5px;">
+                  <span class="gr-code-pill">{item.code.clone()}</span>
+                  <span class="tag-badge tag-avail"><span class="status-dot green"></span>"Hazır"</span>
+                </div>
+              </div>
+            </div>
+            <div style="font-size:13.5px; color:var(--text-secondary); font-weight:600; margin-bottom:16px; line-height:1.45;">
+              "Bu avadanlığı adınıza götürmək istəyirsiniz?"
+            </div>
+            <button type="button" class="sheet-btn orange" on:click=confirm>"✋ Bəli, Götür"</button>
+            <button type="button" class="sheet-btn outline" on:click=move |_| store.close_sheets()>"Ləğv et"</button>
+          </div>
+        </div>
+    }.into_any()
+}
+
+#[component]
+fn ConfirmBulkCheckoutSheet(store: AppStore, codes: Vec<String>) -> impl IntoView {
+    let cnt = codes.len();
+    let confirm = move |_| {
+        let list = codes.clone();
+        store.close_sheets();
+        vibrate_action();
+        leptos::task::spawn_local(async move {
+            let req = BulkCheckoutReq {
+                item_codes: list,
+                note: String::new(),
+            };
+            match api_post_json::<BulkCheckoutReq, ApiOk>(&store, "/api/action/bulk-checkout", &req).await {
+                Ok(resp) => {
+                    tc_trigger_confetti();
+                    store.show_toast(resp.message, "success");
+                    store.selected_bulk_codes.update(|s| s.clear());
+                    store.bulk_select_mode.set(false);
+                    let _ = fetch_app_state(&store).await;
+                }
+                Err(e) => store.show_toast(e, "error"),
+            }
+        });
+    };
+
+    view! {
+        <div class="sheet-overlay active" on:click=move |_| store.close_sheets()>
+          <div class="sheet-panel" on:click=move |ev| ev.stop_propagation()>
+            <div class="sheet-drag-handle"></div>
+            <div style="font-size:17px; font-weight:900; margin-bottom:8px;">"📦 Toplu Götürmə Təsdiqi"</div>
+            <div style="font-size:13.5px; color:var(--text-secondary); font-weight:600; margin-bottom:16px; line-height:1.45;">
+              {format!("Seçilmiş {} avadanlığı bir dəfəlik adınıza götürmək istəyirsiniz?", cnt)}
+            </div>
+            <button type="button" class="sheet-btn orange" on:click=confirm>{format!("✋ Bəli, Hamısını Götür ({})", cnt)}</button>
+            <button type="button" class="sheet-btn outline" on:click=move |_| store.close_sheets()>"Ləğv et"</button>
           </div>
         </div>
     }.into_any()

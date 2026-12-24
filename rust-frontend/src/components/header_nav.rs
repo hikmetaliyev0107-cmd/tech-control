@@ -1,13 +1,10 @@
 use std::collections::BTreeMap;
 
 use leptos::prelude::*;
-use tech_control_shared::{ApiOk, BulkCheckoutReq};
-
-use crate::api::{api_post_json, api_url, fetch_app_state, load_chat_messages};
+use crate::api::{api_url, load_chat_messages};
 use crate::bridge::{
-    get_role_badge_class, tc_apply_theme, tc_confirm, tc_format_time_az, tc_get_apk_version,
-    tc_get_asset_prefix, tc_is_capacitor, tc_open_url, tc_trigger_confetti, vibrate_action,
-    vibrate_short,
+    get_role_badge_class, tc_apply_theme, tc_format_time_az, tc_get_apk_version,
+    tc_get_asset_prefix, tc_is_capacitor, tc_open_url, vibrate_action, vibrate_short,
 };
 use crate::icons::{render_category_icon, render_user_avatar};
 use crate::state::{ActiveSheet, ActiveTab, AppStore};
@@ -417,28 +414,8 @@ pub fn FloatingBulkBar(store: AppStore) -> impl IntoView {
         if codes.is_empty() {
             return;
         }
-        if !tc_confirm(&format!("Seçilmiş {} avadanlığı götürmək istəyirsiniz?", codes.len())) {
-            return;
-        }
-        vibrate_action();
-        leptos::task::spawn_local(async move {
-            let req = BulkCheckoutReq {
-                item_codes: codes,
-                note: String::new(),
-            };
-            match api_post_json::<BulkCheckoutReq, ApiOk>(&store, "/api/action/bulk-checkout", &req)
-                .await
-            {
-                Ok(resp) => {
-                    tc_trigger_confetti();
-                    store.show_toast(resp.message, "success");
-                    store.selected_bulk_codes.update(|s| s.clear());
-                    store.bulk_select_mode.set(false);
-                    let _ = fetch_app_state(&store).await;
-                }
-                Err(e) => store.show_toast(e, "error"),
-            }
-        });
+        vibrate_short();
+        store.active_sheet.set(ActiveSheet::ConfirmBulkCheckout(codes));
     };
 
     let bar_cls = move || {
